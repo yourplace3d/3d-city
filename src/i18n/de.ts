@@ -177,6 +177,13 @@ export const de: Messages = {
   renderingPoster: 'Poster wird erstellt…',
   posterSaved: 'Poster gespeichert',
   posterFailed: 'Das Poster konnte auf diesem Gerät nicht erstellt werden.',
+  posterStyle: 'Poster',
+  posterView: '3D-Ansicht',
+  posterMap: 'Straßenkarte',
+  mapColours: 'Farben der Straßenkarte',
+  mapPalette: { warm: 'Warm', ink: 'Tusche', night: 'Nacht' },
+  mapPreview: 'Vorschau des Posters mit der Straßenkarte',
+  mapNote: 'Genau von oben gesehen: Hauptstraßen kräftig, Nebenstraßen fein. Mit einer Markierung ist dein Gebäude hervorgehoben.',
 
   // 3D-Druck
   printSize: 'Größe des 3D-Drucks',

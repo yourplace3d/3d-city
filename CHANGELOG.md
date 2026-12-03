@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0 — 2026-12-03
+
+- A second kind of poster, the street map: in the share menu, pick "Street map" instead of "3D view" and the square is drawn from straight above, in few colours. Main roads are bold and dark, side streets fine and pale, and alleys and footpaths appear only on small areas, so the grid of streets stays readable; water is the one cool colour, so a river or a shore reads at once; buildings are a quiet tone under the streets. Three sets of colours: Warm, Ink and Night. The title stands in wide capitals under the map, with the coordinates below it; both can be replaced, as on the other poster.
+- A preview in the share menu shows the street map as it will be saved, and follows the colours and the title while you change them.
+- With a pin, your building is marked in colour on the street map; where it would be too small to find, a dot marks the spot.
+- Saved at 3200 × 4000 px, about 27 × 34 cm at 300 dpi. The choice of poster and colours stays on that device.
+
 ## 1.8.0 — 2026-12-03
 
 - Correct a building yourself: tap it, then "Height and roof". A slider sets its height, shown in metres and floors, and it can get a gabled, hipped or pyramid roof; a gabled roof can be turned. The model changes at once, and the poster and the 3D print follow (STL, colour, tiles; every shell still closed). The share link carries your corrections, so others see the house the way you set it, and they are remembered on that device; "As on the map" undoes one. Nothing changes on the map itself. Pitched roofs are for simple outlines: blocks around a courtyard and L or U shapes keep their flat roof. A link holds up to 30 corrected buildings. Asked for on Reddit.

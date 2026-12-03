@@ -182,6 +182,13 @@ export const en = {
   renderingPoster: 'Rendering poster…',
   posterSaved: 'Poster saved',
   posterFailed: 'Couldn’t render the poster on this device.',
+  posterStyle: 'Poster',
+  posterView: '3D view',
+  posterMap: 'Street map',
+  mapColours: 'Colours of the street map',
+  mapPalette: { warm: 'Warm', ink: 'Ink', night: 'Night' },
+  mapPreview: 'Preview of the street map poster',
+  mapNote: 'Seen from straight above: main roads bold, side streets fine. With a pin, your building is marked.',
 
   // 3D printing
   printSize: '3D print size',

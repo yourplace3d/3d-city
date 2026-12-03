@@ -283,6 +283,22 @@
               <input id="print-meta" type="text" maxlength="80" autocomplete="off" enterkeyhint="done" />
             </div>
           </div>
+          <div class="poster-style">
+            <div class="control-label"><span id="poster-style-label" data-t="posterStyle">Poster</span></div>
+            <div class="segmented" role="radiogroup" aria-labelledby="poster-style-label" id="poster-style-group">
+              <button type="button" role="radio" data-value="view" aria-checked="true" data-t="posterView">3D view</button>
+              <button type="button" role="radio" data-value="map" aria-checked="false" tabindex="-1" data-t="posterMap">Street map</button>
+            </div>
+            <div class="map-poster" id="map-poster" hidden>
+              <div class="segmented swatches" role="radiogroup" aria-label="Colours of the street map" data-t-attr="aria-label:mapColours" id="map-palette-group">
+                <button type="button" role="radio" data-value="warm" aria-checked="true"><span class="style-swatch" aria-hidden="true"></span><span data-t="mapPalette.warm">Warm</span></button>
+                <button type="button" role="radio" data-value="ink" aria-checked="false" tabindex="-1"><span class="style-swatch" aria-hidden="true"></span><span data-t="mapPalette.ink">Ink</span></button>
+                <button type="button" role="radio" data-value="night" aria-checked="false" tabindex="-1"><span class="style-swatch" aria-hidden="true"></span><span data-t="mapPalette.night">Night</span></button>
+              </div>
+              <canvas id="map-preview" width="720" height="900" role="img" aria-label="Preview of the street map poster" data-t-attr="aria-label:mapPreview"></canvas>
+              <p class="dialog-note" data-t="mapNote">Seen from straight above: main roads bold, side streets fine. With a pin, your building is marked.</p>
+            </div>
+          </div>
           <button type="button" class="btn btn-wide btn-primary" id="poster-btn" data-t="posterButton">Download poster (PNG)</button>
           <div class="print-block">
             <div class="control-label">

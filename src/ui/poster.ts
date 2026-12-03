@@ -4,6 +4,7 @@
  * attribution (required by the OSM and terrain licences on exports too).
  */
 
+import { drawStreetMap, MAP_COLOURS, type MapPalette, type MapSheet } from '../export/streetMap';
 import { formatLatLon, type LngLat } from '../geo/projection';
 import { area, num, t } from '../i18n';
 import type { Viewer } from '../scene/viewer';
@@ -97,6 +98,146 @@ export async function makePoster(viewer: Viewer, info: PosterInfo, width = 2400)
 
 export function posterFileName(title: string, sizeM: number): string {
   return exportFileName(title, sizeM, 'png');
+}
+
+// ---------------------------------------------------------------- the street map poster
+
+export type MapPosterInfo = Pick<PosterInfo, 'title' | 'subtitle' | 'meta' | 'center' | 'sizeM'>;
+
+/** The map poster's small line by default: "48.77650° N, 9.17720° E · 2 × 2 km" (a flat map has no terrain to mention). */
+export function mapPosterMeta(center: LngLat, sizeM: number): string {
+  return `${formatLatLon(center)}   ·   ${area(sizeM)}`;
+}
+
+export const MAP_ATTRIBUTION_TEXT = `© OpenStreetMap ${t.footerContributors} (ODbL) · © OpenMapTiles · OpenFreeMap`;
+
+/** Letters of these scripts join, stack or run right to left: set apart one by one they would fall to pieces. */
+const KEEP_AS_WRITTEN = /[\u0590-\u08ff\u0900-\u109f\u1780-\u18af\ufb1d-\ufdff\ufe70-\ufeff]/;
+
+/** A map poster's title: capitals set wide. `spacing` is the gap between letters, in ems. */
+export function posterCaps(title: string): { text: string; spacing: number } {
+  const text = title.trim().replace(/\s+/g, ' ');
+  return KEEP_AS_WRITTEN.test(text) ? { text, spacing: 0 } : { text: text.toLocaleUpperCase(), spacing: 0.2 };
+}
+
+function letters(text: string): string[] {
+  const Segmenter = (Intl as { Segmenter?: new (locale?: string, options?: { granularity: 'grapheme' }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter;
+  return Segmenter ? Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (g) => g.segment) : Array.from(text);
+}
+
+/** Text centred on `cx` with `gap` pixels between its letters; returns its width. `draw: false` only measures. */
+function spacedText(ctx: CanvasRenderingContext2D, text: string, cx: number, y: number, gap: number, draw = true): number {
+  if (!gap) {
+    const w = ctx.measureText(text).width;
+    if (draw) {
+      ctx.textAlign = 'center';
+      ctx.fillText(text, cx, y);
+    }
+    return w;
+  }
+  const parts = letters(text);
+  const widths = parts.map((p) => ctx.measureText(p).width);
+  const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, parts.length - 1);
+  if (draw) {
+    ctx.textAlign = 'left';
+    let x = cx - total / 2;
+    parts.forEach((p, i) => {
+      ctx.fillText(p, x, y);
+      x += widths[i] + gap;
+    });
+  }
+  return total;
+}
+
+/**
+ * The street map poster on a canvas of any size (4 : 5): the map in a frame of paper, the title
+ * in wide capitals under it. The same drawing serves the preview and the download.
+ */
+export function drawMapPoster(c: HTMLCanvasElement, sheet: MapSheet, info: MapPosterInfo, palette: MapPalette): void {
+  const W = c.width;
+  const H = c.height;
+  const colours = MAP_COLOURS[palette];
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = colours.paper;
+  ctx.fillRect(0, 0, W, H);
+
+  const pad = Math.round(W * 0.07);
+  const side = W - 2 * pad;
+  drawStreetMap(ctx, pad, pad, side, sheet, colours);
+  // a hairline around the map: where the streets stop is then meant, not cut off
+  ctx.strokeStyle = colours.text;
+  ctx.lineWidth = Math.max(1, W * 0.0009);
+  ctx.strokeRect(pad, pad, side, side);
+
+  const serif = "ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif";
+  const sans = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+  const cx = W / 2;
+  const room = side;
+  ctx.textBaseline = 'top';
+
+  // sizes first: the lines of text then sit as one block in the paper under the map
+  const fit = (text: string, size: number, font: (px: number) => string, gapEm: number, least: number) => {
+    ctx.font = font(size);
+    while (spacedText(ctx, text, cx, 0, size * gapEm, false) > room && size > least) {
+      size -= Math.max(1, Math.round(size * 0.04));
+      ctx.font = font(size);
+    }
+    return size;
+  };
+  const titleFont = (px: number) => `500 ${px}px ${serif}`;
+  const subFont = (px: number) => `italic 400 ${px}px ${serif}`;
+  const metaFont = (px: number) => `450 ${px}px ${sans}`;
+  const caps = posterCaps(info.title);
+  const subtitle = info.subtitle?.trim() ?? '';
+  const meta = (info.meta ?? mapPosterMeta(info.center, info.sizeM)).trim();
+  const metaGap = KEEP_AS_WRITTEN.test(meta) ? 0 : 0.06;
+  const titleSize = caps.text ? fit(caps.text, Math.round(W * 0.05), titleFont, caps.spacing, 12) : 0;
+  const subSize = subtitle ? fit(subtitle, Math.round(W * 0.023), subFont, 0, 8) : 0;
+  const metaSize = meta ? fit(meta, Math.round(W * 0.0155), metaFont, metaGap, 8) : 0;
+  const rule = Math.max(2, Math.round(W * 0.0028));
+  const attributionSize = Math.max(7, Math.round(W * 0.0098));
+  const attributionY = H - pad * 0.42;
+
+  const block = titleSize * 1.32 + rule + W * 0.02 + subSize * 1.55 + metaSize * 1.1;
+  const top = pad + side;
+  let y = top + Math.max(W * 0.03, (attributionY - attributionSize * 1.5 - top - block) * 0.46);
+
+  if (titleSize) {
+    ctx.font = titleFont(titleSize);
+    ctx.fillStyle = colours.title;
+    spacedText(ctx, caps.text, cx, y, titleSize * caps.spacing);
+    y += titleSize * 1.32;
+  }
+  ctx.fillStyle = colours.accent;
+  ctx.fillRect(cx - W * 0.03, y, W * 0.06, rule);
+  y += rule + W * 0.02;
+  if (subSize) {
+    ctx.font = subFont(subSize);
+    ctx.fillStyle = colours.title;
+    spacedText(ctx, subtitle, cx, y, 0);
+    y += subSize * 1.55;
+  }
+  if (metaSize) {
+    ctx.font = metaFont(metaSize);
+    ctx.fillStyle = colours.text;
+    spacedText(ctx, meta, cx, y, metaSize * metaGap);
+  }
+
+  ctx.fillStyle = colours.faint;
+  ctx.font = `400 ${attributionSize}px ${sans}`;
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'center';
+  ctx.fillText(MAP_ATTRIBUTION_TEXT, cx, attributionY);
+  ctx.textAlign = 'left';
+}
+
+/** Poster-quality PNG of the street map: 3200 × 4000 px, about 27 × 34 cm at 300 dpi. */
+export function makeMapPoster(sheet: MapSheet, info: MapPosterInfo, palette: MapPalette, width = 3200): Promise<Blob> {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = Math.round(width * 1.25);
+  drawMapPoster(c, sheet, info, palette);
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'));
 }
 
 /** "your-place-kleinfelde-1km.png", "your-place-kleinfelde-1km-15cm.stl" */

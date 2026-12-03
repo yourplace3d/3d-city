@@ -177,6 +177,13 @@ export const pt: Messages = {
   renderingPoster: 'Gerando o pôster…',
   posterSaved: 'Pôster salvo',
   posterFailed: 'Não foi possível gerar o pôster neste aparelho.',
+  posterStyle: 'Pôster',
+  posterView: 'Vista 3D',
+  posterMap: 'Mapa de ruas',
+  mapColours: 'Cores do mapa de ruas',
+  mapPalette: { warm: 'Quente', ink: 'Nanquim', night: 'Noite' },
+  mapPreview: 'Prévia do pôster com o mapa de ruas',
+  mapNote: 'Visto bem de cima: as vias principais fortes, as ruas pequenas finas. Com um marcador, seu prédio fica destacado.',
 
   // impressão 3D
   printSize: 'Tamanho da impressão 3D',

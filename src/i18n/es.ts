@@ -177,6 +177,13 @@ export const es: Messages = {
   renderingPoster: 'Creando el póster…',
   posterSaved: 'Póster guardado',
   posterFailed: 'No se pudo crear el póster en este dispositivo.',
+  posterStyle: 'Póster',
+  posterView: 'Vista 3D',
+  posterMap: 'Mapa de calles',
+  mapColours: 'Colores del mapa de calles',
+  mapPalette: { warm: 'Cálido', ink: 'Tinta', night: 'Noche' },
+  mapPreview: 'Vista previa del póster con el mapa de calles',
+  mapNote: 'Visto justo desde arriba: las vías principales gruesas, las calles pequeñas finas. Con un marcador, tu edificio queda resaltado.',
 
   // impresión 3D
   printSize: 'Tamaño de la impresión 3D',

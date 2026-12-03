@@ -20,7 +20,8 @@ import { depthInMetres, GREEN_RAISE_MM, shiftMasked, sinkWater, WATER_DEPTH_MM }
 import { ROAD_RAISE_MM, type PrintRoad } from './export/roads';
 import { ROAD_SINK_MM } from './export/sunkenRoads';
 import { addLabel, loadGlyphs } from './export/label';
-import { exportFileName, makePoster, posterFileName, posterMeta } from './ui/poster';
+import { drawMapPoster, exportFileName, makeMapPoster, makePoster, mapPosterMeta, posterFileName, posterMeta } from './ui/poster';
+import { MAP_COLOURS, MAP_PALETTES, type MapPalette } from './export/streetMap';
 import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
 import { StatusView } from './ui/status';
@@ -374,6 +375,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
     (apply) => {
       if (stale()) return;
       apply(next);
+      refreshMapPreview();
       viewer.requestRender();
       status.set('buildings', 'done');
       debug.timings.buildings = performance.now() - t0;
@@ -401,6 +403,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
     (features) => {
       if (stale()) return;
       next.setFeatures(features);
+      refreshMapPreview();
       updateContourNote();
       describe();
       viewer.retarget();
@@ -935,6 +938,9 @@ function describe(): void {
 
 // ------------------------------------------------------------------ URL + share
 
+/** Redraws the street map poster's preview while the share menu shows it: for map data that arrives late. */
+let refreshMapPreview: () => void = () => undefined;
+
 let hashTimer = 0;
 function scheduleHashWrite(): void {
   window.clearTimeout(hashTimer);
@@ -1261,6 +1267,64 @@ function bindShare(): void {
   // the poster's small line: coordinates, area and terrain until the user replaces or clears it
   const metaInput = $<HTMLInputElement>('print-meta');
   let autoMeta = '';
+  const syncMeta = () => {
+    const meta = !state.center ? '' : poster.style === 'map' ? mapPosterMeta(state.center, state.size) : posterMeta(state.center, state.size, state.exaggeration);
+    if (metaInput.value === autoMeta) metaInput.value = meta;
+    autoMeta = meta;
+    metaInput.placeholder = meta;
+  };
+
+  // the poster itself: the 3D view as it stands, or a flat street map; the choice stays on this device
+  const poster: { style: 'view' | 'map'; palette: MapPalette } = { style: 'view', palette: 'warm' };
+  try {
+    const saved = JSON.parse(localStorage.getItem('yp:poster') ?? 'null');
+    if (saved?.style === 'map') poster.style = 'map';
+    if (MAP_PALETTES.includes(saved?.palette)) poster.palette = saved.palette;
+  } catch {
+    /* private browsing, or not ours: the defaults */
+  }
+  const preview = $<HTMLCanvasElement>('map-preview');
+  let previewFrame = 0;
+  /** Redraw the small poster: it is the download itself, only smaller. */
+  const showPreview = () => {
+    cancelAnimationFrame(previewFrame);
+    previewFrame = requestAnimationFrame(() => {
+      if (poster.style !== 'map' || !model || !state.center || !dialog.open) return;
+      drawMapPoster(preview, model.mapSheet(), { title: title(), subtitle: subtitle(), meta: metaInput.value, center: state.center, sizeM: state.size }, poster.palette);
+    });
+  };
+  const syncPoster = () => {
+    const check = (group: string, value: string) => {
+      for (const b of $(group).querySelectorAll<HTMLButtonElement>('[role="radio"]')) {
+        const on = b.dataset.value === value;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+      }
+    };
+    check('poster-style-group', poster.style);
+    check('map-palette-group', poster.palette);
+    $('map-poster').hidden = poster.style !== 'map';
+    syncMeta();
+    showPreview();
+  };
+  const choosePoster = (change: Partial<typeof poster>) => {
+    Object.assign(poster, change);
+    try {
+      localStorage.setItem('yp:poster', JSON.stringify(poster));
+    } catch {
+      /* private browsing: for this visit only */
+    }
+    syncPoster();
+  };
+  radioGroup('poster-style-group', (v) => choosePoster({ style: v === 'map' ? 'map' : 'view' }));
+  radioGroup('map-palette-group', (v) => choosePoster({ palette: v as MapPalette }));
+  for (const b of $('map-palette-group').querySelectorAll<HTMLButtonElement>('[role="radio"]')) {
+    const c = MAP_COLOURS[b.dataset.value as MapPalette];
+    // paper, with the colour of its main roads across the corner
+    b.querySelector<HTMLElement>('.style-swatch')!.style.background = `linear-gradient(135deg, ${c.paper} 0 56%, ${c.roads.primary} 56% 100%)`;
+  }
+  for (const input of [titleInput, subtitleInput, metaInput]) input.addEventListener('input', showPreview);
+  refreshMapPreview = showPreview;
 
   $('share-btn').addEventListener('click', () => {
     writeHash();
@@ -1271,12 +1335,9 @@ function bindShare(): void {
     if (!titleInput.value.trim() || titleInput.value === autoTitle) titleInput.value = place;
     autoTitle = place;
     titleInput.placeholder = place;
-    const meta = state.center ? posterMeta(state.center, state.size, state.exaggeration) : '';
-    if (metaInput.value === autoMeta) metaInput.value = meta;
-    autoMeta = meta;
-    metaInput.placeholder = meta;
     syncSeries();
     dialog.showModal();
+    syncPoster();
   });
 
   $('copy-btn').addEventListener('click', async () => {
@@ -1303,8 +1364,11 @@ function bindShare(): void {
     posterBtn.disabled = true;
     msg.textContent = t.renderingPoster;
     try {
-      const blob = await makePoster(viewer, { title: title(), subtitle: subtitle(), meta: metaInput.value, center: state.center, sizeM: state.size, exaggeration: state.exaggeration });
-      saveBlob(blob, posterFileName(title(), state.size));
+      const info = { title: title(), subtitle: subtitle(), meta: metaInput.value, center: state.center, sizeM: state.size, exaggeration: state.exaggeration };
+      const sheet = poster.style === 'map' ? model.mapSheet() : null;
+      if (sheet) await new Promise((r) => window.setTimeout(r, 30)); // let the message show
+      const blob = sheet ? await makeMapPoster(sheet, info, poster.palette) : await makePoster(viewer, info);
+      saveBlob(blob, sheet ? exportFileName(info.title, info.sizeM, 'map.png') : posterFileName(info.title, info.sizeM));
       msg.textContent = '';
       dialog.close();
       toast(t.posterSaved);

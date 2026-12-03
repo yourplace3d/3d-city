@@ -30,7 +30,9 @@ works on your phone.**
 - **In your language:** English, Spanish, Portuguese (Brazil) or German, from the browser's language or the picker in
   the settings. Share links carry no language, so each visitor sees their own.
 - **Share it:** the link opens the same view with the same house pinned and your corrected buildings. It holds coordinates, never the address you typed.
-- **Keep it:** download a poster image with the place name and coordinates (both can be replaced), or an STL file to 3D print
+- **Keep it:** download a poster image with the place name and coordinates (both can be replaced): the 3D view as
+  you see it, or a flat street map of the square in warm, ink or night colours, with bold main roads, fine side
+  streets and your pinned building marked. Or an STL file to 3D print
   (10, 15 or 20 cm wide; 2 km on 15 cm is 1:13,300), in one piece or in up to 8 × 8 tiles that fit your
   print bed. For painting, water sits 1 mm below the land, parks and woods (0.6 mm) can stand above it,
   and roads can stand 0.4 mm above it or be cut 0.6 mm into it. Every exported shell is checked to be
@@ -95,6 +97,8 @@ search ─▶ geocode (Photon / Nominatim)
 - `src/scene/` — rendering: terrain + plinth, merged building mesh, the draped map-layer texture,
   shader patches (contour lines, contact darkening), the viewer (camera, lights, controls, export).
 - `src/ui/` — search combobox, loading status, poster composition. `src/main.ts` wires it together.
+- `src/export/` — what leaves the app as a file: the print (STL, colour 3MF, tiles, roads, water) and
+  the street map of the map poster.
 
 Design notes:
 
@@ -160,6 +164,15 @@ Design notes:
   shell is closed by construction, and a print tile keeps its part of the whole building's roof.
   Outlines with courtyards, or that fill less than 60 % of their rectangle, stay flat: one roof
   across an L or a yard would look wrong. No new dependency.
+- **The street map poster is a hierarchy of lines.** It is drawn from the model's own data (the
+  same roads, water, parks and footprints), straight onto a canvas, so the preview is the poster in
+  small. Line widths are shares of the map's side, heaviest for motorways and lightest for footpaths,
+  and each class also has its own tone; lighter classes are drawn first, so main roads lie on top.
+  As the area shrinks the lines grow with the power 0.45 of the scale, not with the scale: a 300 m
+  map has bolder lines than a 4 km one but stays a drawing of lines, not of road surfaces. Alleys are
+  left out above 2 km and footpaths above 1 km, where they would only blur the grid. Everything of
+  one colour and width goes into one path, so pieces that meet at a tile edge leave no seam. No
+  labels on the map itself: the title carries the name.
 - **A correction names a spot, not a building.** The tiles carry no ids, so a fix is a point
   (six decimals) plus a height and a roof; it changes the tallest building standing there. That
   survives new map data as long as the house is still there.
@@ -219,14 +232,16 @@ you corrected; map data you loaded is cached on your device, and your correction
   bigger job (coverage, licensing, matching photos to walls).
 - **Send a correction to OpenStreetMap**, so a fixed height or roof helps everyone, not only your
   own model and links.
-- **A name engraved in the base**, and **poster styles** (title layouts, colours).
+- **Names on the street map** (neighbourhoods, main streets), with a hierarchy that doesn't crowd the lines.
+- **A name engraved in the base**, and more **poster styles** (title layouts, other formats).
 
 ## Testing
 
 `npm test` covers projection, terrain decoding/resampling, polygon clipping and ring assembly,
 OSM parsing (multipolygons, courtyards, building parts, clipping), the height rule, the sea fill,
 building-mesh winding and exaggeration, pitched roofs (closed shells for odd outlines, tiles, volumes),
-corrected buildings in the link, URL state, and the STL export (every shell closed and
+corrected buildings in the link, the street map poster (line weights by road class, drawing order,
+what is left out of large areas, the pinned building, titles in other scripts), URL state, and the STL export (every shell closed and
 outward-facing, volumes, binary format) and the colour 3MF (paint codes read back the way the
 slicers read them, closed by vertex index, which parts get which filament).
 
@@ -234,7 +249,8 @@ slicers read them, closed by vertex index, which parts get which filament).
 (`e2e/fixtures/synthetic-city.mjs`), uses real terrain tiles, and drives search, every control,
 keyboard camera, pinning a building (click, drag, share-link round-trip, "Centre here"),
 height and roof of a building (raise, gabled, turn, a courtyard block stays flat, link round-trip),
-Shift-arrow and two-finger sliding, share link round-trip, poster download, STL download (size and
+Shift-arrow and two-finger sliding, share link round-trip, poster download, the street map poster
+(preview colours, palettes, print size, the remembered choice), STL download (size and
 base checked; raised and sunken roads closed), the colour 3MF (painted, closed), a bigger map (two neighbouring squares meet at the seam, the link reopens the square, the whole map as STL and in colour), an Overpass outage with retry, a phone
 viewport, and dark mode with reduced motion. It fails on any console error.
 

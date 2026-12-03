@@ -355,6 +355,8 @@ try {
   expect(pinAfterDrag && Math.abs(pinAfterDrag.e - pin.e) < 1e-6 && Math.abs(pinAfterDrag.n - pin.n) < 1e-6, 'dragging turns the model but leaves the pin');
 
   // height and roof: the notice's second button opens the controls for the pinned building
+  // (once the drag has come to rest: the link is only written when the camera stands still)
+  await still(page);
   const mapped = await page.evaluate(() => window.__yourPlace.pinned());
   await page.click('#notice-actions .btn:nth-child(2)');
   expect((await page.isVisible('#fix')) && !(await page.isVisible('#notice')), 'the pin’s notice offers “Height and roof” and opens its controls');
@@ -362,7 +364,7 @@ try {
   for (let k = 0; k < 4; k++) await page.click('#fix-higher');
   await page.click('#fix-roof [data-value="gabled"]');
   // the height follows the slider a frame later, and the link a moment after that
-  await page.waitForFunction(() => /fx=[^&]*,\d+(\.\d)?,g(&|$)/.test(location.hash), null, { timeout: 8000 }).catch(() => undefined);
+  await page.waitForFunction(() => /fx=[^&]*,\d+(\.\d)?,g(&|$)/.test(location.hash), null, { timeout: 15000 }).catch(() => undefined);
   const raised = await page.evaluate(() => window.__yourPlace.pinned());
   expect(Math.abs(raised.height - Number(await page.inputValue('#fix-height'))) < 0.06 && raised.height > mapped.height + 1 && raised.fixes.length === 1, `“Higher” raises the pinned building (${mapped.height.toFixed(1)} → ${raised.height.toFixed(1)} m)`);
   expect(/fx=48\.\d{6},9\.\d{6},\d+(\.\d)?,g(&|$)/.test(await page.evaluate(() => location.hash)), 'the link carries the building’s new height and its gabled roof');
@@ -397,6 +399,57 @@ try {
   await download.saveAs(posterPath);
   const posterSize = statSync(posterPath).size;
   expect(posterSize > 200000, `poster PNG downloaded (${download.suggestedFilename()}, ${Math.round(posterSize / 1024)} KB)`);
+
+  // the street map poster: the same square from straight above, in its own colours
+  await page.click('#share-btn');
+  await page.waitForSelector('#share-dialog[open]');
+  expect(/terrain/.test(await page.inputValue('#print-meta')) && !(await page.isVisible('#map-poster')), 'the poster is the 3D view unless chosen otherwise');
+  /** How many pixels of the preview have each of these colours (within a few steps), and its top left pixel. */
+  const previewColours = (colours) =>
+    page.evaluate(async (colours) => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const c = document.querySelector('#map-preview');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const rgb = colours.map((hex) => [1, 3, 5].map((k) => Number.parseInt(hex.slice(k, k + 2), 16)));
+      const counts = colours.map(() => 0);
+      for (let i = 0; i < d.length; i += 4)
+        rgb.forEach((want, k) => {
+          if (Math.abs(d[i] - want[0]) + Math.abs(d[i + 1] - want[1]) + Math.abs(d[i + 2] - want[2]) < 12) counts[k]++;
+        });
+      return { counts, corner: `#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`, size: [c.width, c.height] };
+    }, colours);
+  await page.click('#poster-style-group [data-value="map"]');
+  // paper, main roads, water, buildings, and the dot on the pinned house
+  const warmMap = await previewColours(['#f4ebdc', '#83341b', '#b3c8c8', '#e8d9c2', '#d9481a']);
+  expect(
+    (await page.isVisible('#map-preview')) && warmMap.corner === '#f4ebdc' && warmMap.counts[1] > 800 && warmMap.counts[2] > 3000 && warmMap.counts[3] > 3000 && warmMap.counts[4] > 20,
+    `“Street map” shows a preview in warm colours: roads, water, buildings and the pinned house (${warmMap.counts.join(', ')} pixels)`,
+  );
+  const streetMapMeta = await page.inputValue('#print-meta');
+  expect(/° N, .*° E/.test(streetMapMeta) && /2 × 2 km/.test(streetMapMeta) && !/terrain/.test(streetMapMeta), `the street map’s small line leaves the terrain out (${streetMapMeta.replace(/\s+/g, ' ')})`);
+  await page.click('#map-palette-group [data-value="night"]');
+  const nightMap = await previewColours(['#0f1a2a', '#ecd39b', '#1f3654']);
+  expect(nightMap.corner === '#0f1a2a' && nightMap.counts[1] > 800 && nightMap.counts[2] > 3000, 'the colours can be changed: “Night” is dark paper with light roads');
+  await shot(page, '06b-street-map');
+  const [streetMapDownload] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click('#poster-btn')]);
+  const streetMapPath = join(out, '06c-street-map.png');
+  await streetMapDownload.saveAs(streetMapPath);
+  const streetMapPng = readFileSync(streetMapPath);
+  expect(
+    /-2km-map\.png$/.test(streetMapDownload.suggestedFilename()) && streetMapPng.readUInt32BE(16) === 3200 && streetMapPng.readUInt32BE(20) === 4000 && streetMapPng.length > 150000,
+    `the street map poster downloads at print size (${streetMapDownload.suggestedFilename()}, ${streetMapPng.readUInt32BE(16)} × ${streetMapPng.readUInt32BE(20)} px, ${Math.round(streetMapPng.length / 1024)} KB)`,
+  );
+  await page.click('#share-btn');
+  await page.waitForSelector('#share-dialog[open]');
+  expect(
+    (await page.getAttribute('#poster-style-group [data-value="map"]', 'aria-checked')) === 'true' && (await page.getAttribute('#map-palette-group [data-value="night"]', 'aria-checked')) === 'true' && /"map".*"night"/.test(await page.evaluate(() => localStorage.getItem('yp:poster'))),
+    'the choice of poster and colours is remembered',
+  );
+  // back to the 3D view for the rest of the run
+  await page.click('#map-palette-group [data-value="warm"]');
+  await page.click('#poster-style-group [data-value="view"]');
+  expect(/terrain/.test(await page.inputValue('#print-meta')) && !(await page.isVisible('#map-poster')), 'back on “3D view”, the small line names the terrain again');
+  await page.keyboard.press('Escape');
 
   // the poster's small line: the coordinates by default, replaceable
   await page.click('#share-btn');

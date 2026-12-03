@@ -26,6 +26,7 @@ import {
 import { makeElevationUniforms, patchBuildingMaterial, type ElevationUniforms } from './materials';
 import type { PrintBuilding } from '../export/stl';
 import type { PrintRoad } from '../export/roads';
+import type { MapSheet } from '../export/streetMap';
 import { areaMask, waterMask } from '../export/water';
 import { Overlay } from './overlay';
 import { TerrainModel } from './terrainMesh';
@@ -254,6 +255,19 @@ export class CityModel {
 
   pinInfo(): { e: number; n: number; buildings: number; marked: boolean } {
     return { e: this.pinAt[0], n: this.pinAt[1], buildings: this.pinned.length, marked: this.markPinned && this.pinned.length > 0 };
+  }
+
+  /** The square as a flat street map needs it (for the map poster): what is shown, seen from above. */
+  mapSheet(): MapSheet {
+    return {
+      sizeM: this.grid.sizeM,
+      features: this.features,
+      sea: this.sea,
+      buildings: this.specs.map((s) => s.poly),
+      marked: this.markPinned ? this.pinned.map((i) => this.specs[i].poly) : [],
+      pin: this.markPinned ? this.pinAt : null,
+      layers: this.layers,
+    };
   }
 
   /** Grid points under water (lakes, rivers drawn as areas, the sea) for sunken water in prints; null if none. */
