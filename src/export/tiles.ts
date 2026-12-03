@@ -10,6 +10,7 @@
 
 import { clipBuildingToRect } from '../geo/clip';
 import type { Polygon } from '../geo/polygon';
+import { moveRoof } from '../geo/roof';
 import { sampleGrid, type HeightGrid } from '../geo/terrain';
 import type { PrintRoad } from './roads';
 import { buildPrint, type PrintBuilding, type PrintOptions, type Triangles } from './stl';
@@ -69,7 +70,8 @@ export function buildTiledPrint(grid: HeightGrid, buildings: PrintBuilding[], op
       const cy = (y0 + y1) / 2;
       const pieces: PrintBuilding[] = [];
       for (const b of buildings) {
-        for (const poly of clipBuildingToRect(b.poly, x0, y0, x1, y1)) pieces.push({ poly: shift(poly, cx, cy), top: b.top });
+        // a piece keeps its part of the whole building's roof, so the slopes meet across the cut
+        for (const poly of clipBuildingToRect(b.poly, x0, y0, x1, y1)) pieces.push({ poly: shift(poly, cx, cy), top: b.top, roof: b.roof && moveRoof(b.roof, cx, cy) });
       }
       // roads near the tile, moved to its centre; buildPrint cuts them at the tile's edges
       const margin = 50; // m: wider than any road, even at its smallest printed width

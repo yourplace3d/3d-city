@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0 — 2026-12-03
+
+- Correct a building yourself: tap it, then "Height and roof". A slider sets its height, shown in metres and floors, and it can get a gabled, hipped or pyramid roof; a gabled roof can be turned. The model changes at once, and the poster and the 3D print follow (STL, colour, tiles; every shell still closed). The share link carries your corrections, so others see the house the way you set it, and they are remembered on that device; "As on the map" undoes one. Nothing changes on the map itself. Pitched roofs are for simple outlines: blocks around a courtyard and L or U shapes keep their flat roof. A link holds up to 30 corrected buildings. Asked for on Reddit.
+- From the same controls, a link opens the OSM Simple 3D Editor at that spot, for those who want to correct the building on OpenStreetMap for everyone.
+
 ## 1.7.6 — 2026-11-09
 
 - Parks and woods as their own part of the colour file, and a filament picker for each part: buildings and the title, roads, water, and parks and woods can each go on any filament from 1 to 5. Put the forests on 4 where there's no water, give roads and forests the same filament, or put a part on 1 to print it like the ground. By default parks and woods print like the ground, so four filaments, as an AMS or AMS Lite holds, are still enough; the choice is remembered on that device. Parks and woods are painted whether or not they're raised. Suggested on Reddit.

@@ -6,8 +6,9 @@
 
 import { BufferGeometry, Color, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, SphereGeometry, type IUniform, type Object3D, type Raycaster, type Vector3 } from 'three';
 import type { BuildingFeature, FeatureSet } from '../geo/osm';
-import { centroid, pointInRing, signedArea, type Polygon, type Pt } from '../geo/polygon';
+import { centroid, pointInRing, ringBounds, signedArea, type Polygon, type Pt } from '../geo/polygon';
 import { isEstimated, resolveHeights } from '../geo/heights';
+import { roofFrame, type RoofChoice } from '../geo/roof';
 import { computeSeaMask, isSea, seaMaskFromPolygons, seaShare, type SeaMask } from '../geo/sea';
 import { contourInterval, sampleGrid, type HeightGrid } from '../geo/terrain';
 import { measureGround, removeRoofBumps, type RoofBumpResult } from '../geo/surface';
@@ -47,6 +48,28 @@ export interface PinHit {
   building: boolean;
 }
 
+/** A correction to the building at a spot (metres from the centre): its height to the top, its roof. */
+export interface BuildingFix {
+  e: number;
+  n: number;
+  height?: number;
+  roof?: RoofChoice;
+}
+
+/** The building the pin stands on, for the height and roof controls. */
+export interface PinnedBuilding {
+  /** as shown, with any fix (m) */
+  height: number;
+  /** as the map data has it (m) */
+  mapHeight: number;
+  /** the height can't go below this: the floor of a part that starts above the ground, and a little */
+  minHeight: number;
+  /** which of the fixes last given to setFixes change it (the last one counts); empty if none does */
+  fixes: number[];
+  /** wide enough for a pitched roof */
+  canRoof: boolean;
+}
+
 /** Line kinds that are water, not roads. */
 const WATER_LINES = new Set(['river', 'canal', 'stream']);
 
@@ -60,7 +83,15 @@ export class CityModel {
   readonly terrain: TerrainModel;
   readonly overlay: Overlay;
   private buildings: { build: BuildingsBuild; mesh: Mesh<BufferGeometry, MeshStandardMaterial> } | null = null;
+  /** the buildings as shown: the map's, with the user's fixes */
   private specs: BuildingSpec[] = [];
+  /** the buildings as the map data has them */
+  private mapSpecs: BuildingSpec[] = [];
+  /** per map building: footprint bounds e0, n0, e1, n1 */
+  private mapBounds = new Float32Array(0);
+  private fixes: BuildingFix[] = [];
+  /** per fix: the building it changes, or -1 where none stands */
+  private fixTargets: number[] = [];
   /** what removeRoofBumps found when the buildings arrived (for tools/inspect) */
   private roofBumps: RoofBumpResult | null = null;
   private features: FeatureSet | null = null;
@@ -132,6 +163,44 @@ export class CityModel {
       this.uniforms.uInterval.value = contourInterval(this.grid.max - this.grid.min);
       this.setExaggeration(this.exaggeration);
     }
+    this.mapSpecs = specs;
+    this.mapBounds = new Float32Array(specs.length * 4);
+    specs.forEach((s, i) => this.mapBounds.set(ringBounds(s.poly.outer), i * 4));
+    this.rebuildBuildings();
+  }
+
+  /**
+   * The user's corrections, in the order they were made (a later one wins where two change the
+   * same building). They apply to the buildings here now and to any that arrive later.
+   */
+  setFixes(fixes: BuildingFix[]): void {
+    this.fixes = fixes;
+    if (this.buildings) this.rebuildBuildings();
+  }
+
+  /** The building a fix at this spot changes: the tallest standing there on the map, or -1. */
+  private buildingToFix(pt: Pt): number {
+    const [e, n] = pt;
+    const bb = this.mapBounds;
+    let best = -1;
+    for (let i = 0; i < this.mapSpecs.length; i++) {
+      const k = i * 4;
+      if (e < bb[k] || n < bb[k + 1] || e > bb[k + 2] || n > bb[k + 3]) continue;
+      const { poly, height } = this.mapSpecs[i];
+      if (best >= 0 && height <= this.mapSpecs[best].height) continue;
+      if (pointInRing(pt, poly.outer) && !poly.holes.some((h) => pointInRing(pt, h))) best = i;
+    }
+    return best;
+  }
+
+  /** Mesh the map's buildings with the fixes applied, in place of what is shown. */
+  private rebuildBuildings(): void {
+    const specs = this.mapSpecs.slice();
+    this.fixTargets = this.fixes.map((f) => {
+      const i = this.buildingToFix([f.e, f.n]);
+      if (i >= 0) specs[i] = withFix(this.mapSpecs[i], f);
+      return i;
+    });
     const lowest = (poly: Polygon) => {
       let m = Infinity;
       for (const [e, n] of poly.outer) m = Math.min(m, sampleGrid(this.grid, e, n));
@@ -139,14 +208,40 @@ export class CityModel {
     };
     const build = buildBuildings(specs, lowest, this.grid.min, this.exaggeration);
     this.specs = specs;
-    const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
-    patchBuildingMaterial(mat);
-    const mesh = new Mesh(build.geometry, mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.buildings = { build, mesh };
-    this.group.add(mesh);
+    if (this.buildings) {
+      this.buildings.mesh.geometry.dispose();
+      this.buildings.mesh.geometry = build.geometry;
+      this.buildings.build = build;
+    } else {
+      const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
+      patchBuildingMaterial(mat);
+      const mesh = new Mesh(build.geometry, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.buildings = { build, mesh };
+      this.group.add(mesh);
+    }
     this.refreshPin();
+  }
+
+  /** What the height and roof controls need to know about the building under the pin; null on open ground. */
+  pinnedBuilding(): PinnedBuilding | null {
+    return this.buildingAt(this.pinAt);
+  }
+
+  /** The same for any spot (metres from the centre). */
+  buildingAt(pt: Pt): PinnedBuilding | null {
+    if (!this.buildings) return null;
+    const i = this.buildingToFix(pt);
+    if (i < 0) return null;
+    const map = this.mapSpecs[i];
+    return {
+      height: this.specs[i].height,
+      mapHeight: map.height,
+      minHeight: map.minHeight + 0.5,
+      fixes: this.fixTargets.flatMap((target, k) => (target === i ? [k] : [])),
+      canRoof: !!roofFrame(map.poly, 'gabled', 1000),
+    };
   }
 
   /** Move the pin (metres from the centre). `mark` paints the building it lands on. */
@@ -192,7 +287,7 @@ export class CityModel {
   printBuildings(ref = this.grid.min): PrintBuilding[] {
     const b = this.buildings?.build;
     if (!b) return [];
-    return this.specs.map((spec, i) => ({ poly: spec.poly, top: (Math.max(b.buildingGround[i], ref) - ref) * this.exaggeration + spec.height }));
+    return this.specs.map((spec, i) => ({ poly: spec.poly, top: (Math.max(b.buildingGround[i], ref) - ref) * this.exaggeration + spec.height, roof: spec.roof }));
   }
 
   /** What a ray from the camera hits: a building (pin goes inside it) or open ground. */
@@ -414,6 +509,8 @@ export class CityModel {
     this.buildings.mesh.material.dispose();
     this.buildings = null;
     this.specs = [];
+    this.mapSpecs = [];
+    this.fixTargets = [];
     this.pinned = [];
   }
 
@@ -426,6 +523,14 @@ export class CityModel {
       (c.material as MeshStandardMaterial).dispose();
     }
   }
+}
+
+/** A map building with the user's correction: the new height, and the roof that fits it. */
+function withFix(map: BuildingSpec, f: BuildingFix): BuildingSpec {
+  const height = f.height != null ? Math.max(f.height, map.minHeight + 0.5) : map.height;
+  const roof = f.roof ? (roofFrame(map.poly, f.roof, height - map.minHeight) ?? undefined) : map.roof;
+  // a height someone set is no longer an estimate
+  return f.height != null ? { ...map, height, roof, estimated: false, heightKnown: true } : { ...map, height, roof };
 }
 
 function makePin(sizeM: number, accent: string): Group {

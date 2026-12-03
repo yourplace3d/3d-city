@@ -4,7 +4,7 @@
  * The print is a set of closed shells that slicers union:
  *  - the terrain block: the height grid as the top, four side walls down to a
  *    flat base, and a bottom — one watertight shell;
- *  - one prism per building, from inside the block up to its roof;
+ *  - one prism per building, from inside the block up to its roof (flat, or pitched: see roof.ts);
  *  - optionally raised roads: short pieces whose tops follow the terrain (roads.ts);
  *    or sunken roads, cut into the block's top instead (sunkenRoads.ts), with bridges raised.
  * A building column that starts below the terrain surface is buried in the
@@ -16,6 +16,7 @@
 import earcut, { deviation } from 'earcut';
 import polygonClipping from 'polygon-clipping';
 import { signedArea, type Polygon } from '../geo/polygon';
+import { moveRoof, roofMesh, type RoofFrame } from '../geo/roof';
 import type { HeightGrid } from '../geo/terrain';
 import { groundPart, PAINT } from './paint';
 import { addRoads, BURY_MM, type PrintRoad } from './roads';
@@ -24,7 +25,10 @@ import { addCarvedTerrainBlock } from './sunkenRoads';
 /** A building for print: footprint (m from the centre) and roof height (m above the lowest terrain point, exaggeration applied). */
 export interface PrintBuilding {
   poly: Polygon;
+  /** the top: the ridge, where there is a pitched roof */
   top: number;
+  /** a pitched roof under `top` (m, around the same centre as the footprint); flat without */
+  roof?: RoofFrame;
 }
 
 export interface PrintOptions {
@@ -95,6 +99,16 @@ export class Triangles {
     this.push(a, b, c, out[2] < 0 ? 0 : this.colour);
   }
 
+  /**
+   * Add a triangle as given (anticlockwise seen from outside) unless two of its corners are one
+   * point in the file: that is no surface at all, and slicers count it as an error to repair. A
+   * sliver between three different points stays; its neighbours' edges need it.
+   */
+  pushSolid(a: V, b: V, c: V, paint = this.colour): void {
+    const one = (p: V, q: V) => Math.fround(p[0]) === Math.fround(q[0]) && Math.fround(p[1]) === Math.fround(q[1]) && Math.fround(p[2]) === Math.fround(q[2]);
+    if (!one(a, b) && !one(b, c) && !one(a, c)) this.push(a, b, c, paint);
+  }
+
   /** Add a triangle exactly as given (anticlockwise seen from outside), even a sliver of no area. */
   push(a: V, b: V, c: V, paint = this.colour): void {
     if ((this.count + 1) * 9 > this.data.length) {
@@ -145,7 +159,7 @@ export function buildPrint(grid: HeightGrid, buildings: PrintBuilding[], opts: P
   buildings.forEach((b, i) => {
     // vary inset and floor depth per building, so no two shells share a point even when
     // their outlines are identical (an outline and its building part)
-    addPrism(t, b.poly, b.top * s, bottom - gap * 0.3 * (i % 97), s, gap * (1 + 0.4 * (i % 5)));
+    addPrism(t, b.poly, b.top * s, bottom - gap * 0.3 * (i % 97), s, gap * (1 + 0.4 * (i % 5)), b.roof && moveRoof(b.roof, 0, 0, s));
   });
   t.colour = PAINT.roads;
   if (cut) {
@@ -436,13 +450,20 @@ export function addSolid(t: Triangles, poly: Polygon, topZ: number, bottomZ: num
   addPrism(t, poly, topZ, bottomZ, 1, inset);
 }
 
-/** A closed prism: walls, roof and floor. `inset` (mm) keeps it from touching its neighbours. */
-function addPrism(t: Triangles, poly: Polygon, topZ: number, bottomZ: number, s: number, inset: number): void {
+/**
+ * A closed prism: walls, roof and floor. `inset` (mm) keeps it from touching its neighbours.
+ * With `roof` (in mm, like the footprint) the top is that pitched roof, its ridge at `topZ`.
+ */
+function addPrism(t: Triangles, poly: Polygon, topZ: number, bottomZ: number, s: number, inset: number, roof?: RoofFrame): void {
   if (topZ <= bottomZ) return;
+  // a roof needs walls under it: one taller than its building stays flat
+  const pitched = roof && topZ - roof.rise > Math.max(bottomZ, 0) ? roof : undefined;
+  const emit = (fp: Footprint, flat: number[], tris: number[]) =>
+    pitched ? emitRoofedPrism(t, fp, flat, tris, topZ - pitched.rise, bottomZ, pitched) : emitPrism(t, fp, flat, tris, topZ, bottomZ);
   for (const fp of footprints(poly, s, inset)) {
     const done = triangulate(fp);
     if (done) {
-      emitPrism(t, done.fp, done.flat, done.tris, topZ, bottomZ);
+      emit(done.fp, done.flat, done.tris);
       continue;
     }
     // the inset closed a narrow notch, or earcut gave up: repair once more, else leave it out
@@ -450,7 +471,7 @@ function addPrism(t: Triangles, poly: Polygon, topZ: number, bottomZ: number, s:
     for (const fixed of repair(fp)) {
       const ok = triangulate(fixed);
       if (!ok) continue;
-      emitPrism(t, ok.fp, ok.flat, ok.tris, topZ, bottomZ);
+      emit(ok.fp, ok.flat, ok.tris);
       emitted = true;
     }
     if (!emitted) t.skipped++;
@@ -479,6 +500,40 @@ function emitPrism(t: Triangles, fp: Footprint, flat: number[], tris: number[], 
     t.add(at(p, topZ), at(q, topZ), at(r, topZ), UP);
     t.add(at(p, bottomZ), at(q, bottomZ), at(r, bottomZ), DOWN);
   }
+}
+
+/** Roof points nearer than this (mm) to a ridge or hip count as on it: a tenth of a micrometre. */
+const ROOF_SNAP_MM = 1e-4;
+
+/**
+ * A closed prism under a pitched roof: the floor as for a flat one, the roof's triangles lifted to
+ * their heights, and each wall a fan up to the points along its top (the eaves, or a gable's
+ * slopes). Roof and walls use the very same points, so the shell is closed without welding.
+ */
+function emitRoofedPrism(t: Triangles, fp: Footprint, flat: number[], tris: number[], eavesZ: number, bottomZ: number, roof: RoofFrame): void {
+  const rings = [fp.outer, ...fp.holes];
+  const mesh = roofMesh(rings, tris, roof, ROOF_SNAP_MM);
+  const foot = (k: number): V => [flat[k * 2], flat[k * 2 + 1], bottomZ];
+  const top = (k: number): V => [mesh.xy[k * 2], mesh.xy[k * 2 + 1], eavesZ + mesh.rise[k]];
+  let k0 = 0;
+  rings.forEach((ring, r) => {
+    const m = ring.length;
+    for (let k = 0; k < m; k++) {
+      // seen from outside the wall runs left to right: floor first, then its top from right to left
+      const along = mesh.tops[r][k];
+      const a = foot(k0 + k);
+      let prev = foot(k0 + ((k + 1) % m));
+      for (let c = along.length - 1; c >= 0; c--) {
+        const next = top(along[c]);
+        t.pushSolid(a, prev, next);
+        prev = next;
+      }
+    }
+    k0 += m;
+  });
+  for (let k = 0; k < mesh.tris.length; k += 3) t.pushSolid(top(mesh.tris[k]), top(mesh.tris[k + 1]), top(mesh.tris[k + 2]));
+  // the floor faces down, and stays unpainted like every underside
+  for (let k = 0; k < mesh.base.length; k += 3) t.pushSolid(foot(mesh.base[k]), foot(mesh.base[k + 2]), foot(mesh.base[k + 1]), PAINT.ground);
 }
 
 export const STL_CREDIT = ' | (c) OpenStreetMap contributors';

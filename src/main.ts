@@ -5,10 +5,12 @@ import { DATA_ZOOM, fetchTiles, parseTiles, settlementsFromTiles, tilesForSquare
 import { formatLatLon, makeProjector, round, squareBBox, type LngLat } from './geo/projection';
 import { referenceHeight, SERIES_REACH, seriesCenter, squareLabel, withReference } from './geo/series';
 import { loadHeightGrid } from './geo/terrain';
-import { CityModel } from './scene/cityModel';
+import { CityModel, type BuildingFix } from './scene/cityModel';
 import { BUILDING_COLOURS, HEIGHT_RAMP } from './scene/buildingsMesh';
 import { isWebGL2Available, Viewer } from './scene/viewer';
 import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type Layers, type ViewState } from './state';
+import { FIX_HEIGHT_MAX, FIX_HEIGHT_MIN, fixesForSquare, makeFix, MAX_FIXES, sameFixes, storedFixes, storeFixes, type Fix } from './fixes';
+import type { RoofChoice } from './geo/roof';
 import { buildPrint, PRINT_BASE_MM, printScale, toBinaryStl, Triangles } from './export/stl';
 import { DEFAULT_FILAMENTS, PAINT, type Filaments } from './export/paint';
 import { to3mf } from './export/threemf';
@@ -69,6 +71,9 @@ const debug = {
   notice: () => (notice.visible ? $('notice-text').textContent : null),
   source: '' as '' | 'tiles' | 'overpass',
   pin: () => model?.pinInfo() ?? null,
+  /** the building under the pin, as the height and roof controls see it */
+  pinned: () => model?.pinnedBuilding() ?? null,
+  buildingAt: (e: number, n: number) => model?.buildingAt([e, n]) ?? null,
   pick: (x: number, y: number) => viewer.pick(x, y),
   /** used by tools/video to drive the camera frame by frame */
   setCamera: (c: Parameters<Viewer['setCameraState']>[0]) => viewer.setCameraState(c),
@@ -133,9 +138,15 @@ window.addEventListener('hashchange', () => {
     state = next;
     syncControls();
     void loadPlace(next.center, { camera: next.camera });
-  } else if (!samePlace(next.pin, state.pin)) {
+  } else if (!samePlace(next.pin, state.pin) || !sameFixes(next.fixes, state.fixes)) {
     state.pin = next.pin;
-    if (model) applyPin(model);
+    state.fixes = fixesForSquare(next.center, state.size, next.fixes, []);
+    if (model) {
+      model.setFixes(localFixes(next.center, state.fixes));
+      applyPin(model);
+    }
+    syncFix(true);
+    describe();
     viewer.requestRender();
   }
 });
@@ -214,6 +225,7 @@ async function openPlace(p: Place, opts: { size?: AreaSize; ex?: number } = {}):
   if (opts.size) state.size = opts.size;
   if (opts.ex) state.exaggeration = opts.ex;
   state.pin = null;
+  state.fixes = [];
   syncControls();
   notice.hide();
   const token = ++pickToken;
@@ -273,6 +285,9 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
 
   state.center = center;
   state.camera = opts.camera ?? null;
+  // the buildings corrected here before: from the link, and from this device
+  state.fixes = fixesForSquare(center, size, state.fixes, storedFixes());
+  closeFix();
   setMode('model');
   placeLabel = opts.label ?? '';
   placeNear = '';
@@ -341,6 +356,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   next.setContours(state.contours);
   next.setStyle(state.style);
   next.setLayers(state.layers);
+  next.setFixes(localFixes(center, state.fixes));
   applyPin(next);
   const old = model;
   model = next;
@@ -417,6 +433,7 @@ async function loadSquareOffscreen(center: LngLat, signal: AbortSignal): Promise
   const grid = await loadHeightGrid(center, size, s.n, signal, s.z);
   const m = new CityModel(grid, overlayPixels(size), accent);
   m.setExaggeration(s.ex);
+  m.setFixes(localFixes(center, fixesForSquare(center, size, state.fixes, storedFixes())));
   try {
     const d = await fetchTiles(tilesForSquare(center, size, DATA_ZOOM), signal).then((tiles) => parseTiles(tiles, center, size));
     m.setBuildingSpecs(d.buildings.map((b) => ({ ...b, estimated: false })));
@@ -464,7 +481,7 @@ function offerOwnPlace(): void {
   inviteOwn = false;
   const token = loadToken;
   window.setTimeout(() => {
-    if (token !== loadToken || notice.visible) return;
+    if (token !== loadToken || notice.visible || fixOpen()) return;
     notice.show(t.sharedInvite, [
       {
         label: t.makeMyPlace,
@@ -503,8 +520,13 @@ function movePinTo(x: number, y: number): void {
   state.pin = makeProjector(state.center).toLngLat(hit.e, hit.n);
   viewer.requestRender();
   writeHash();
+  const editable = hit.building && !!model.pinnedBuilding();
+  // with the height and roof controls open, they follow the pin from building to building
+  if (editable && fixOpen()) return syncFix(true);
+  closeFix();
   notice.show(hit.building ? t.pinOnBuilding : t.pinOnSpot, [
     { label: t.centreHere, primary: true, onClick: centreOnPin },
+    ...(editable ? [{ label: t.fixBuilding, onClick: openFix }] : []),
     { label: t.resetPin, onClick: resetPin },
   ]);
 }
@@ -521,8 +543,124 @@ function centreOnPin(): void {
 function resetPin(): void {
   state.pin = null;
   model?.setPin(0, 0, false);
+  closeFix();
   viewer.requestRender();
   writeHash();
+}
+
+// ------------------------------------------------------------------ the pinned building's height and roof
+
+/** Fixes as the model wants them: metres from the square's centre. */
+function localFixes(center: LngLat, fixes: Fix[]): BuildingFix[] {
+  const proj = makeProjector(center);
+  return fixes.map((f) => {
+    const [e, n] = proj.toLocal(f.lon, f.lat);
+    return { e, n, height: f.height, roof: f.roof };
+  });
+}
+
+const fixOpen = () => !$('fix').hidden;
+/** a height from the slider, waiting for the next frame */
+let fixFrame = 0;
+
+function openFix(): void {
+  if (!model?.pinnedBuilding()) return;
+  notice.hide();
+  $('fix').hidden = false;
+  syncFix(true);
+}
+
+function closeFix(): void {
+  cancelAnimationFrame(fixFrame);
+  $('fix').hidden = true;
+}
+
+/**
+ * Show the pinned building in the controls. `whole` also sets the slider and its range: for
+ * another building, not while the slider is being dragged.
+ */
+function syncFix(whole = false): void {
+  if (!fixOpen()) return;
+  const b = model?.pinnedBuilding();
+  if (!b || !state.pin) return closeFix();
+  const range = $<HTMLInputElement>('fix-height');
+  if (whole) {
+    // a height still on its way belonged to the building shown before
+    cancelAnimationFrame(fixFrame);
+    // room to double a house; a tower's slider reaches further
+    range.min = String(Math.max(FIX_HEIGHT_MIN, Math.ceil(b.minHeight * 2) / 2));
+    range.max = String(Math.min(FIX_HEIGHT_MAX, Math.max(30, Math.ceil((Math.max(b.height, b.mapHeight) * 2) / 10) * 10)));
+    range.value = String(b.height);
+  }
+  showFixHeight(b.height);
+  const fix = b.fixes.length ? state.fixes[b.fixes[b.fixes.length - 1]] : null;
+  const roof = b.canRoof ? (fix?.roof ?? 'flat') : 'flat';
+  const shown = roof === 'gabled-across' ? 'gabled' : roof;
+  for (const r of $('fix-roof').querySelectorAll<HTMLButtonElement>('[role="radio"]')) {
+    const on = r.dataset.value === shown;
+    r.setAttribute('aria-checked', String(on));
+    r.tabIndex = on ? 0 : -1;
+    r.disabled = !b.canRoof && !on;
+  }
+  $('fix-no-roof').hidden = b.canRoof;
+  $('fix-turn').hidden = shown !== 'gabled';
+  $<HTMLButtonElement>('fix-reset').disabled = !b.fixes.length;
+  // the same spot in the 3D editor for OpenStreetMap, for those who want to correct the map itself
+  $<HTMLAnchorElement>('fix-osm').href = `https://felispimeja.github.io/osm-simple3d-editor/#19/${state.pin.lat.toFixed(6)}/${state.pin.lon.toFixed(6)}`;
+}
+
+function showFixHeight(h: number): void {
+  const floors = Math.max(1, Math.round(h / 3));
+  $('fix-height-out').textContent = t.fixHeightOut(num(h, Number.isInteger(h) ? 0 : 1), num(floors), floors);
+}
+
+/** Change the pinned building; a change back to what the map has drops the fix. */
+function changeFix(change: { height?: number; roof?: RoofChoice } | null): void {
+  const b = model?.pinnedBuilding();
+  if (!model || !b || !state.center || !state.pin) return;
+  const old = b.fixes.length ? state.fixes[b.fixes[b.fixes.length - 1]] : null;
+  const rest = state.fixes.filter((_, i) => !b.fixes.includes(i));
+  const next = change ? makeFix(old ?? state.pin, { height: change.height ?? old?.height, roof: change.roof ?? old?.roof }) : null;
+  if (next) {
+    if (next.height != null && Math.abs(next.height - b.mapHeight) < 0.05) delete next.height;
+    if (next.roof === 'flat') delete next.roof;
+  }
+  const keep = !!next && (next.height != null || !!next.roof);
+  if (keep && rest.length >= MAX_FIXES) toast(t.fixLimit(num(MAX_FIXES)), 6000);
+  state.fixes = keep ? [...rest, next].slice(-MAX_FIXES) : rest;
+  model.setFixes(localFixes(state.center, state.fixes));
+  storeFixes(state.center, state.size, state.fixes);
+  syncFix(!change);
+  describe();
+  viewer.requestRender();
+  scheduleHashWrite();
+}
+
+function bindFix(): void {
+  const range = $<HTMLInputElement>('fix-height');
+  const setHeight = (h: number) => {
+    showFixHeight(h);
+    // rebuilding the buildings once per frame keeps the slider smooth in a dense city
+    cancelAnimationFrame(fixFrame);
+    fixFrame = requestAnimationFrame(() => changeFix({ height: h }));
+  };
+  range.addEventListener('input', () => setHeight(Number(range.value)));
+  const step = (by: number) => {
+    const h = Math.min(Number(range.max), Math.max(Number(range.min), Math.round((Number(range.value) + by) * 2) / 2));
+    range.value = String(h);
+    setHeight(h);
+  };
+  $('fix-lower').addEventListener('click', () => step(-0.5));
+  $('fix-higher').addEventListener('click', () => step(0.5));
+  radioGroup('fix-roof', (v) => changeFix({ roof: v as RoofChoice }));
+  $('fix-turn').addEventListener('click', () => {
+    const b = model?.pinnedBuilding();
+    const roof = b?.fixes.length ? state.fixes[b.fixes[b.fixes.length - 1]].roof : undefined;
+    changeFix({ roof: roof === 'gabled' ? 'gabled-across' : 'gabled' });
+  });
+  $('fix-reset').addEventListener('click', () => changeFix(null));
+  $('fix-done').addEventListener('click', closeFix);
+  $('fix-close').addEventListener('click', closeFix);
 }
 
 /** Once per browser: say how to pin a house and slide the model. */
@@ -674,6 +812,7 @@ function bindControls(): void {
 
   $('compass-btn').addEventListener('click', () => viewer.resetNorth());
   $('reset-btn').addEventListener('click', () => viewer.resetView());
+  bindFix();
   bindShare();
 }
 

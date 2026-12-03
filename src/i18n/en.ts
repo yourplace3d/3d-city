@@ -118,6 +118,23 @@ export const en = {
   centreHere: 'Centre here',
   resetPin: 'Reset pin',
 
+  // the pinned building's height and roof
+  fixBuilding: 'Height and roof',
+  fixTitle: 'This building',
+  fixHeight: 'Height',
+  fixHeightOut: (m: string, floors: string, count: number) => `${m} m · about ${floors} floor${count === 1 ? '' : 's'}`,
+  fixLower: 'Lower',
+  fixHigher: 'Higher',
+  fixRoof: 'Roof',
+  roof: { flat: 'Flat', gabled: 'Gabled', hipped: 'Hipped', pyramidal: 'Pyramid' },
+  fixNoRoof: 'A pitched roof doesn’t fit this outline.',
+  fixTurn: 'Turn the roof',
+  fixReset: 'As on the map',
+  fixDone: 'Done',
+  fixNote: 'This changes your model, its prints and its links. The map itself stays as it is.',
+  fixOsm: 'To correct it for everyone: 3D editor for OpenStreetMap (another site, free account)',
+  fixLimit: (n: string) => `A link holds ${n} changed buildings, so the oldest change was dropped.`,
+
   // the settings panel
   settings: 'Model settings',
   exaggeration: 'Terrain exaggeration',

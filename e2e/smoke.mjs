@@ -167,10 +167,13 @@ async function waitStage(page, stages, timeout = 180000) {
 
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`) });
 
-/** Screen point over a building, away from the centre (searching outwards from the middle of the view). */
-async function findBuilding(page) {
+/**
+ * Screen point over a building, away from the centre (searching outwards from the middle of the view).
+ * `pitched`: only one whose outline takes a pitched roof (true), or only one that doesn't (false).
+ */
+async function findBuilding(page, pitched) {
   await still(page);
-  return page.evaluate(() => {
+  return page.evaluate((pitched) => {
     const yp = window.__yourPlace;
     for (let d = 0; d <= 320; d += 16)
       for (const [sx, sy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
@@ -180,11 +183,12 @@ async function findBuilding(page) {
         if (document.elementFromPoint(x, y)?.id !== 'scene') continue;
         const h = yp.pick(x, y);
         if (!h?.building || Math.hypot(h.e, h.n) <= 60) continue;
+        if (pitched != null && yp.buildingAt(h.e, h.n)?.canRoof !== pitched) continue;
         // the building covers the pixels around too, so rounding of touch coordinates still hits it
         if ([[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => yp.pick(x + dx, y + dy)?.building)) return { x, y, e: h.e, n: h.n };
       }
     return null;
-  });
+  }, pitched);
 }
 const settle = (page, ms = 600) => page.waitForTimeout(ms);
 /** Wait until the camera stops gliding: damping decays per frame, and software rendering draws few frames. */
@@ -317,10 +321,26 @@ try {
   expect(cam && cam.tilt > 40, `keyboard tilts the camera (tilt ${cam?.tilt?.toFixed?.(1)}°)`);
 
   // the pin: click a building → the pin moves onto it, the building is marked, the link carries it
-  const spot = await findBuilding(page);
+  // first a building whose outline takes no pitched roof (a block around a courtyard): its controls offer the height only
+  const block = await findBuilding(page, false);
+  if (block) {
+    await page.mouse.click(block.x, block.y);
+    await page.waitForFunction(() => /pin=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+    await page.click('#notice-actions .btn:nth-child(2)');
+    const there = await page.evaluate(() => window.__yourPlace.pinned());
+    expect(
+      (await page.isVisible('#fix')) && there && !there.canRoof && (await page.isDisabled('#fix-roof [data-value="gabled"]')) && (await page.isVisible('#fix-no-roof')) && (await page.isDisabled('#fix-reset')),
+      'where a pitched roof doesn’t fit the outline, the controls say so and offer the height only',
+    );
+    await page.click('#fix-done');
+    // not a double-click with the next one
+    await page.waitForTimeout(700);
+  }
+  const hashBefore = await page.evaluate(() => location.hash);
+  const spot = await findBuilding(page, true);
   expect(!!spot, 'a building can be picked under the cursor');
   await page.mouse.click(spot.x, spot.y);
-  await page.waitForFunction(() => /pin=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  await page.waitForFunction((before) => /pin=/.test(location.hash) && location.hash !== before, hashBefore, { timeout: 5000 }).catch(() => undefined);
   const pin = await page.evaluate(() => window.__yourPlace.pin());
   expect(pin?.marked && Math.hypot(pin.e - spot.e, pin.n - spot.n) < 1, 'clicking a building moves the pin onto it and marks it');
   expect(/^Pin moved to this building/.test((await page.evaluate(() => window.__yourPlace.notice())) ?? ''), 'a notice confirms the pin and offers “Centre here”');
@@ -333,6 +353,29 @@ try {
   await page.mouse.up();
   const pinAfterDrag = await page.evaluate(() => window.__yourPlace.pin());
   expect(pinAfterDrag && Math.abs(pinAfterDrag.e - pin.e) < 1e-6 && Math.abs(pinAfterDrag.n - pin.n) < 1e-6, 'dragging turns the model but leaves the pin');
+
+  // height and roof: the notice's second button opens the controls for the pinned building
+  const mapped = await page.evaluate(() => window.__yourPlace.pinned());
+  await page.click('#notice-actions .btn:nth-child(2)');
+  expect((await page.isVisible('#fix')) && !(await page.isVisible('#notice')), 'the pin’s notice offers “Height and roof” and opens its controls');
+  expect(Math.abs(Number(await page.inputValue('#fix-height')) - mapped.height) < 0.26 && /\d m · about \d+ floors?/.test(await page.textContent('#fix-height-out')), `the controls start at the building’s height (${await page.textContent('#fix-height-out')})`);
+  for (let k = 0; k < 4; k++) await page.click('#fix-higher');
+  await page.click('#fix-roof [data-value="gabled"]');
+  // the height follows the slider a frame later, and the link a moment after that
+  await page.waitForFunction(() => /fx=[^&]*,\d+(\.\d)?,g(&|$)/.test(location.hash), null, { timeout: 8000 }).catch(() => undefined);
+  const raised = await page.evaluate(() => window.__yourPlace.pinned());
+  expect(Math.abs(raised.height - Number(await page.inputValue('#fix-height'))) < 0.06 && raised.height > mapped.height + 1 && raised.fixes.length === 1, `“Higher” raises the pinned building (${mapped.height.toFixed(1)} → ${raised.height.toFixed(1)} m)`);
+  expect(/fx=48\.\d{6},9\.\d{6},\d+(\.\d)?,g(&|$)/.test(await page.evaluate(() => location.hash)), 'the link carries the building’s new height and its gabled roof');
+  expect((await page.isVisible('#fix-turn')) && (await page.getAttribute('#fix-roof [data-value="gabled"]', 'aria-checked')) === 'true', 'a gabled roof can be turned');
+  await page.click('#fix-turn');
+  await page.waitForFunction(() => /fx=.*,x(&|$)/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  expect(/fx=[^&]*,x(&|$)/.test(await page.evaluate(() => location.hash)), '“Turn the roof” puts the ridge across');
+  await page.click('#fix-turn');
+  expect(/osm-simple3d-editor\/#19\/48\.\d+\/9\.\d+$/.test(await page.getAttribute('#fix-osm', 'href')), 'the controls link to the same spot in the 3D editor for OpenStreetMap');
+  await settle(page, 1200);
+  await shot(page, '04c-height-and-roof');
+  await page.click('#fix-done');
+  expect(!(await page.isVisible('#fix')), '“Done” closes the controls');
   const slideFrom = await page.evaluate(() => window.__yourPlace.camera());
   await page.focus('#scene');
   await page.keyboard.press('Shift+ArrowRight');
@@ -590,6 +633,8 @@ try {
   expect(/Mitte|Stuttgart/.test(await p2.textContent('#place-title')), 'shared link resolves a neighbourhood name');
   const pin2 = await p2.evaluate(() => window.__yourPlace.pin());
   expect(pin2?.marked && Math.hypot(pin2.e - pin.e, pin2.n - pin.n) < 2, 'shared link puts the pin back on the same building');
+  const fixed2 = await p2.evaluate(() => ({ b: window.__yourPlace.pinned(), fixes: window.__yourPlace.state().fixes }));
+  expect(fixed2.b && Math.abs(fixed2.b.height - raised.height) < 0.06 && fixed2.b.fixes.length === 1 && fixed2.fixes[0]?.roof === 'gabled', `shared link shows the building as it was corrected (${fixed2.b?.height} m, ${fixed2.fixes[0]?.roof})`);
   // "Centre here": a new square around the pinned building
   const spot2 = await findBuilding(p2);
   await p2.mouse.click(spot2.x, spot2.y);

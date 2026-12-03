@@ -99,6 +99,54 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
         </div>
+        <div class="notice fix" id="fix" role="group" aria-labelledby="fix-title" hidden>
+          <p class="fix-title" id="fix-title" data-t="fixTitle">This building</p>
+          <div class="control">
+            <div class="control-label">
+              <label for="fix-height" data-t="fixHeight">Height</label>
+              <output id="fix-height-out" for="fix-height"></output>
+            </div>
+            <div class="fix-height">
+              <button type="button" class="icon-btn" id="fix-lower" aria-label="Lower" title="Lower" data-t-attr="aria-label:fixLower;title:fixLower">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg>
+              </button>
+              <input type="range" id="fix-height" min="2" max="30" step="0.5" value="9" />
+              <button type="button" class="icon-btn" id="fix-higher" aria-label="Higher" title="Higher" data-t-attr="aria-label:fixHigher;title:fixHigher">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg>
+              </button>
+            </div>
+          </div>
+          <div class="control">
+            <div class="control-label"><span id="fix-roof-label" data-t="fixRoof">Roof</span></div>
+            <div class="segmented roofs" role="radiogroup" aria-labelledby="fix-roof-label" id="fix-roof">
+              <button type="button" role="radio" data-value="flat" aria-checked="true">
+                <svg class="roof-icon" viewBox="0 0 32 20" aria-hidden="true"><path d="M6 17V7h20v10" /></svg><span data-t="roof.flat">Flat</span>
+              </button>
+              <button type="button" role="radio" data-value="gabled" aria-checked="false" tabindex="-1">
+                <svg class="roof-icon" viewBox="0 0 32 20" aria-hidden="true"><path d="M6 17v-7l10-7 10 7v7" /></svg><span data-t="roof.gabled">Gabled</span>
+              </button>
+              <button type="button" role="radio" data-value="hipped" aria-checked="false" tabindex="-1">
+                <svg class="roof-icon" viewBox="0 0 32 20" aria-hidden="true"><path d="M6 17v-6h20v6M6 11l6-7h8l6 7" /></svg><span data-t="roof.hipped">Hipped</span>
+              </button>
+              <button type="button" role="radio" data-value="pyramidal" aria-checked="false" tabindex="-1">
+                <svg class="roof-icon" viewBox="0 0 32 20" aria-hidden="true"><path d="M6 17v-6h20v6M6 11l10-8 10 8M16 3l-3 8" /></svg><span data-t="roof.pyramidal">Pyramid</span>
+              </button>
+            </div>
+            <p class="fix-hint" id="fix-no-roof" data-t="fixNoRoof" hidden>A pitched roof doesn’t fit this outline.</p>
+          </div>
+          <div class="notice-actions">
+            <button type="button" class="btn" id="fix-turn" data-t="fixTurn" hidden>Turn the roof</button>
+            <button type="button" class="btn" id="fix-reset" data-t="fixReset">As on the map</button>
+            <button type="button" class="btn btn-primary" id="fix-done" data-t="fixDone">Done</button>
+          </div>
+          <p class="fix-hint">
+            <span data-t="fixNote">This changes your model, its prints and its links. The map itself stays as it is.</span>
+            <a id="fix-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener" data-t="fixOsm">To correct it for everyone: 3D editor for OpenStreetMap (another site, free account)</a>
+          </p>
+          <button type="button" class="icon-btn notice-close" id="fix-close" aria-label="Dismiss" data-t-attr="aria-label:dismiss">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
       </header>
 
       <section class="welcome" id="welcome" aria-labelledby="welcome-title">

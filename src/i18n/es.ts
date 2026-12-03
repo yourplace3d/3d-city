@@ -113,6 +113,23 @@ export const es: Messages = {
   centreHere: 'Centrar aquí',
   resetPin: 'Quitar marcador',
 
+  // the pinned building's height and roof
+  fixBuilding: 'Altura y techo',
+  fixTitle: 'Este edificio',
+  fixHeight: 'Altura',
+  fixHeightOut: (m, floors, count) => `${m} m · aprox. ${floors} ${count === 1 ? 'piso' : 'pisos'}`,
+  fixLower: 'Más bajo',
+  fixHigher: 'Más alto',
+  fixRoof: 'Techo',
+  roof: { flat: 'Plano', gabled: 'Dos aguas', hipped: 'Cuatro aguas', pyramidal: 'Pirámide' },
+  fixNoRoof: 'Este contorno no admite un techo inclinado.',
+  fixTurn: 'Girar el techo',
+  fixReset: 'Como en el mapa',
+  fixDone: 'Listo',
+  fixNote: 'Esto cambia tu maqueta, sus impresiones y sus enlaces. El mapa queda como está.',
+  fixOsm: 'Para corregirlo para todos: editor 3D de OpenStreetMap (otro sitio, cuenta gratis)',
+  fixLimit: (n) => `Un enlace guarda ${n} edificios cambiados, así que se quitó el cambio más antiguo.`,
+
   // el panel de ajustes
   settings: 'Ajustes de la maqueta',
   exaggeration: 'Exageración del relieve',

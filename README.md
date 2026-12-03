@@ -21,9 +21,15 @@ works on your phone.**
   green or light blue, so they don't look like parks or water).
 - **Find a house:** slide the plate, tap a building to pin it, and “Centre here” to rebuild the square around it,
   or double-tap / double-click a spot to load the area there in one go.
+- **Correct a building:** tap it, then “Height and roof”: set its height with a slider (metres and floors) and
+  give it a flat, gabled, hipped or pyramid roof; a gabled roof can be turned. The model, the poster, the
+  3D print and the share link follow, and the correction is remembered on that device. The map itself
+  stays as it is; a link next to the controls opens the
+  [OSM Simple 3D Editor](https://github.com/felispimeja/osm-simple3d-editor) at the same spot for those
+  who want to correct it for everyone.
 - **In your language:** English, Spanish, Portuguese (Brazil) or German, from the browser's language or the picker in
   the settings. Share links carry no language, so each visitor sees their own.
-- **Share it:** the link opens the same view with the same house pinned. It holds coordinates only, never the address you typed.
+- **Share it:** the link opens the same view with the same house pinned and your corrected buildings. It holds coordinates, never the address you typed.
 - **Keep it:** download a poster image with the place name and coordinates (both can be replaced), or an STL file to 3D print
   (10, 15 or 20 cm wide; 2 km on 15 cm is 1:13,300), in one piece or in up to 8 × 8 tiles that fit your
   print bed. For painting, water sits 1 mm below the land, parks and woods (0.6 mm) can stand above it,
@@ -145,6 +151,18 @@ Design notes:
   corners are, else parks and woods where two are; buried undersides stay unpainted. Level roads are cut into the ground's top as sunken
   roads are, at no depth: their edges split the triangles, so the paint follows the road exactly. Sliced in PrusaSlicer 2.7 as a four-filament printer,
   every point of a test town well inside one colour came out on top in that filament.
+- **A pitched roof is a height over the outline's bounding rectangle, not a skeleton.** The roof
+  belongs to the smallest rectangle around the footprint: the ridge runs along its long side (gabled,
+  hipped) or it has one apex (pyramid), at a pitch of 0.6 and at most half the building's height.
+  Such a roof is the lowest of a few planes, so it only bends along straight lines (ridge, hips).
+  The footprint's triangles are cut along those lines; each piece then lies under one plane and is
+  simply lifted. Cut points are shared by the triangles on both sides and by the wall below, so the
+  shell is closed by construction, and a print tile keeps its part of the whole building's roof.
+  Outlines with courtyards, or that fill less than 60 % of their rectangle, stay flat: one roof
+  across an L or a yard would look wrong. No new dependency.
+- **A correction names a spot, not a building.** The tiles carry no ids, so a fix is a point
+  (six decimals) plus a height and a roof; it changes the tallest building standing there. That
+  survives new map data as long as the house is still there.
 - **Renders on demand.** Frames are drawn only while the camera moves or something changes.
 
 ## Technical choices
@@ -177,14 +195,16 @@ Design notes:
 ## Privacy
 
 No account, no cookies, no analytics, no server of its own. What you type in the search box goes from
-your browser to Photon or Nominatim; share links hold only coordinates and the view; map data you
-loaded is cached on your device.
+your browser to Photon or Nominatim; share links hold only coordinates, the view and the buildings
+you corrected; map data you loaded is cached on your device, and your corrections are kept there too.
 
 ## Known limitations
 
 - No LiDAR surface model yet, so many heights are estimates (the app says how many).
-- Building parts follow Simple 3D Buildings only partly: roofs are flat, outlines hosting
-  `building:part`s are dropped.
+- Building parts follow Simple 3D Buildings only partly: roofs are flat unless you set one (mapped
+  roof shapes aren't read; the tiles don't carry them), outlines hosting `building:part`s are dropped.
+- Pitched roofs fit simple outlines only; an L, a U or a block around a courtyard stays flat.
+  On prints of large areas a roof is small: 3 m of roof is 0.2 mm at 1:13,300.
 - Terrain sea-floor values are clamped at −30 m until coastlines arrive; places far below sea level
   (Dead Sea, Death Valley) are flattened by that clamp.
 - No level of detail yet; the 4 km area at full density can be heavy on older phones.
@@ -197,19 +217,23 @@ loaded is cached on your device.
 - **Photos on the buildings.** Aerial imagery on roofs and ground is the realistic first step —
   the hard part is an imagery licence that allows it. Street-level photos on façades are a much
   bigger job (coverage, licensing, matching photos to walls).
+- **Send a correction to OpenStreetMap**, so a fixed height or roof helps everyone, not only your
+  own model and links.
 - **A name engraved in the base**, and **poster styles** (title layouts, colours).
 
 ## Testing
 
 `npm test` covers projection, terrain decoding/resampling, polygon clipping and ring assembly,
 OSM parsing (multipolygons, courtyards, building parts, clipping), the height rule, the sea fill,
-building-mesh winding and exaggeration, URL state, and the STL export (every shell closed and
+building-mesh winding and exaggeration, pitched roofs (closed shells for odd outlines, tiles, volumes),
+corrected buildings in the link, URL state, and the STL export (every shell closed and
 outward-facing, volumes, binary format) and the colour 3MF (paint codes read back the way the
 slicers read them, closed by vertex index, which parts get which filament).
 
 `npm run e2e` serves the build, answers Overpass and geocoding from a deterministic synthetic city
 (`e2e/fixtures/synthetic-city.mjs`), uses real terrain tiles, and drives search, every control,
 keyboard camera, pinning a building (click, drag, share-link round-trip, "Centre here"),
+height and roof of a building (raise, gabled, turn, a courtyard block stays flat, link round-trip),
 Shift-arrow and two-finger sliding, share link round-trip, poster download, STL download (size and
 base checked; raised and sunken roads closed), the colour 3MF (painted, closed), a bigger map (two neighbouring squares meet at the seam, the link reopens the square, the whole map as STL and in colour), an Overpass outage with retry, a phone
 viewport, and dark mode with reduced motion. It fails on any console error.

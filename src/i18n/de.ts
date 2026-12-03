@@ -113,6 +113,23 @@ export const de: Messages = {
   centreHere: 'Hier zentrieren',
   resetPin: 'Markierung zurücksetzen',
 
+  // the pinned building's height and roof
+  fixBuilding: 'Höhe und Dach',
+  fixTitle: 'Dieses Gebäude',
+  fixHeight: 'Höhe',
+  fixHeightOut: (m, floors, count) => `${m} m · etwa ${floors} ${count === 1 ? 'Stockwerk' : 'Stockwerke'}`,
+  fixLower: 'Niedriger',
+  fixHigher: 'Höher',
+  fixRoof: 'Dach',
+  roof: { flat: 'Flachdach', gabled: 'Satteldach', hipped: 'Walmdach', pyramidal: 'Zeltdach' },
+  fixNoRoof: 'Auf diesen Grundriss passt kein Schrägdach.',
+  fixTurn: 'Dach drehen',
+  fixReset: 'Wie in der Karte',
+  fixDone: 'Fertig',
+  fixNote: 'Das ändert dein Modell, seine Drucke und seine Links. Die Karte selbst bleibt, wie sie ist.',
+  fixOsm: 'Für alle korrigieren: 3D-Editor für OpenStreetMap (andere Website, kostenloses Konto)',
+  fixLimit: (n) => `Ein Link fasst ${n} geänderte Gebäude, deshalb wurde die älteste Änderung entfernt.`,
+
   // die Einstellungen
   settings: 'Modelleinstellungen',
   exaggeration: 'Geländeüberhöhung',
