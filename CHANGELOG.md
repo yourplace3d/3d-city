@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1 — 2026-12-04
+
+- Street map poster: the title, the line under it and the text below keep the same distances in every browser. On iPad and iPhone the title sat lower, close to the orange line. Seen on a poster of Lisbon.
+
 ## 1.9.0 — 2026-12-03
 
 - A second kind of poster, the street map: in the share menu, pick "Street map" instead of "3D view" and the square is drawn from straight above, in few colours. Main roads are bold and dark, side streets fine and pale, and alleys and footpaths appear only on small areas, so the grid of streets stays readable; water is the one cool colour, so a river or a shore reads at once; buildings are a quiet tone under the streets. Three sets of colours: Warm, Ink and Night. The title stands in wide capitals under the map, with the coordinates below it; both can be replaced, as on the other poster.

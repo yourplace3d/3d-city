@@ -173,7 +173,11 @@ export function drawMapPoster(c: HTMLCanvasElement, sheet: MapSheet, info: MapPo
   const sans = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
   const cx = W / 2;
   const room = side;
-  ctx.textBaseline = 'top';
+  // every line is placed by its baseline, this far under the line's top: browsers disagree about
+  // where a font's "top" is (0.77 em in Chrome, about 0.97 em on an iPad, where the title then sat
+  // close to the rule under it)
+  const ASCENT = 0.78;
+  ctx.textBaseline = 'alphabetic';
 
   // sizes first: the lines of text then sit as one block in the paper under the map
   const fit = (text: string, size: number, font: (px: number) => string, gapEm: number, least: number) => {
@@ -205,7 +209,7 @@ export function drawMapPoster(c: HTMLCanvasElement, sheet: MapSheet, info: MapPo
   if (titleSize) {
     ctx.font = titleFont(titleSize);
     ctx.fillStyle = colours.title;
-    spacedText(ctx, caps.text, cx, y, titleSize * caps.spacing);
+    spacedText(ctx, caps.text, cx, y + titleSize * ASCENT, titleSize * caps.spacing);
     y += titleSize * 1.32;
   }
   ctx.fillStyle = colours.accent;
@@ -214,20 +218,19 @@ export function drawMapPoster(c: HTMLCanvasElement, sheet: MapSheet, info: MapPo
   if (subSize) {
     ctx.font = subFont(subSize);
     ctx.fillStyle = colours.title;
-    spacedText(ctx, subtitle, cx, y, 0);
+    spacedText(ctx, subtitle, cx, y + subSize * ASCENT, 0);
     y += subSize * 1.55;
   }
   if (metaSize) {
     ctx.font = metaFont(metaSize);
     ctx.fillStyle = colours.text;
-    spacedText(ctx, meta, cx, y, metaSize * metaGap);
+    spacedText(ctx, meta, cx, y + metaSize * ASCENT, metaSize * metaGap);
   }
 
   ctx.fillStyle = colours.faint;
   ctx.font = `400 ${attributionSize}px ${sans}`;
-  ctx.textBaseline = 'bottom';
   ctx.textAlign = 'center';
-  ctx.fillText(MAP_ATTRIBUTION_TEXT, cx, attributionY);
+  ctx.fillText(MAP_ATTRIBUTION_TEXT, cx, attributionY - attributionSize * 0.25);
   ctx.textAlign = 'left';
 }
 
