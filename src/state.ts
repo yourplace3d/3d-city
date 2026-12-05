@@ -62,6 +62,8 @@ export interface ViewState {
   traffic: TrafficKind;
   /** the traffic layer: how far each count spreads along the streets (m) */
   spread: number;
+  /** the satellite image under the model, by its name in the open archive (S2B_29SMC_20261119_0); null = none */
+  image: string | null;
 }
 
 export const DEFAULT_STATE: ViewState = {
@@ -77,7 +79,11 @@ export const DEFAULT_STATE: ViewState = {
   data: null,
   traffic: 'cars',
   spread: 300,
+  image: null,
 };
+
+/** A satellite picture's name: satellite, tile, day, number. */
+const IMAGE_ID = /^S2[A-D]_\d{2}[C-X][A-Z]{2}_\d{8}_\d$/;
 
 /** The traffic layer's spread (m): its range and steps. */
 export const SPREAD_RANGE = { min: 100, max: 500, step: 50 } as const;
@@ -105,19 +111,20 @@ export function encodeState(s: ViewState): string {
   if (s.data === 'traffic' && s.traffic !== 'cars') p.set('tk', s.traffic);
   if (s.data === 'traffic' && s.spread !== DEFAULT_STATE.spread) p.set('sp', String(s.spread));
   if (s.route) p.set('rt', s.route);
+  if (s.image) p.set('im', s.image);
   // commas are fine in a fragment and keep links readable
   return p.toString().replace(/%2C/g, ',');
 }
 
 export function decodeState(raw: string, base: ViewState = DEFAULT_STATE): ViewState {
   const p = new URLSearchParams(raw.replace(/^[#?]/, ''));
-  const s: ViewState = { ...base, layers: { ...base.layers }, camera: null, pin: null, route: null, data: null };
+  const s: ViewState = { ...base, layers: { ...base.layers }, camera: null, pin: null, route: null, data: null, image: null };
   const lat = Number(p.get('lat'));
   const lon = Number(p.get('lon'));
   if (p.has('lat') && p.has('lon') && validLatLon(lat, lon)) {
     s.center = { lat, lon };
   } else {
-    return { ...base, center: null, pin: null, route: null, data: null };
+    return { ...base, center: null, pin: null, route: null, data: null, image: null };
   }
   const km = Number(p.get('km'));
   if (p.has('km') && Number.isFinite(km) && km > 0) s.size = clampSize(km * 1000);
@@ -136,6 +143,8 @@ export function decodeState(raw: string, base: ViewState = DEFAULT_STATE): ViewS
   if (pin && pin.length === 2 && validLatLon(pin[0], pin[1])) s.pin = { lat: pin[0], lon: pin[1] };
   const rt = p.get('rt');
   if (rt && /^[A-Za-z0-9_-]{6,12000}$/.test(rt)) s.route = rt;
+  const im = p.get('im');
+  if (im && IMAGE_ID.test(im)) s.image = im;
   s.data = DATA_LAYERS.find((d) => d === p.get('dl')) ?? null;
   s.traffic = TRAFFIC_KINDS.find((k) => k === p.get('tk')) ?? 'cars';
   const sp = Number(p.get('sp'));

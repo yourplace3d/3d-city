@@ -18,6 +18,8 @@ import { dataAppChecks } from './data-checks.mjs';
 import { transitChecks } from './transit-checks.mjs';
 import { areaChecks } from './area-checks.mjs';
 import { trafficAnswer } from './fixtures/traffic.mjs';
+import { satelliteChecks } from './satellite-checks.mjs';
+import { makeArchive } from './fixtures/satellite.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -91,6 +93,8 @@ function tileBytes(z, x, y) {
   return Buffer.from(vtpbf.fromGeojsonVt(layers, { version: 2, extent: 4096 }));
 }
 const counters = { overpass: 0, tiles: 0 };
+// the open satellite archive, made up
+const satArchive = makeArchive();
 
 async function routeAll(context) {
   await context.route(/tiles\.openfreemap\.org\/planet(\?.*)?$/, (route) => {
@@ -131,6 +135,13 @@ async function routeAll(context) {
   await context.route(/iot\.hamburg\.de\/v1\.1\/Datastreams/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(trafficAnswer(route.request().url())) }),
   );
+  await context.route(/sentinel-cogs\.s3\.us-west-2\.amazonaws\.com/, (route) => {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-range' };
+    // a range request from another site is asked about first
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const a = satArchive.answer(route.request().url(), route.request().headers().range);
+    route.fulfill({ status: a.status, contentType: a.type, headers: { ...cors, ...a.headers }, body: a.body });
+  });
   await context.route(/elevation-tiles-prod\/terrarium\/(\d+)\/(\d+)\/(\d+)\.png/, async (route) => {
     counters.tiles++;
     const m = /terrarium\/(\d+)\/(\d+)\/(\d+)\.png/.exec(route.request().url());
@@ -225,7 +236,7 @@ try {
   watchConsole(page, 'desktop');
   await page.goto(base);
   await page.waitForSelector('#welcome', { state: 'visible' });
-  expect(/through data/.test(await page.textContent('#welcome-title')) && (await page.locator('.layer-card').count()) === 6, 'the start page is Your Place · Data’s, with its layers as cards');
+  expect(/through data/.test(await page.textContent('#welcome-title')) && (await page.locator('.layer-card').count()) === 7, 'the start page is Your Place · Data’s, with its layers as cards');
   const fitsDesktop = await landingFits(page);
   expect(fitsDesktop.ok, `the start page shows its title below the search bar and scrolls to its end (title at ${fitsDesktop.title} px, bar ends at ${fitsDesktop.bar})`);
   await shot(page, '01-landing-desktop');
@@ -720,6 +731,7 @@ try {
   await dataAppChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
   await transitChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
   await areaChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
+  await satelliteChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
 
   // ---------------- dark mode, reduced motion
   const dark = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });

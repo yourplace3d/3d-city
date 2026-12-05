@@ -34,3 +34,18 @@ declare module '*/fixtures/areas.mjs' {
   export function areasGeoJson(center: C, opts?: { tag?: string }): { type: string; features: Array<{ type: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: number[][][] } }> };
   export function pointsCsv(center: C): string;
 }
+// The made-up satellite archive shared with the end-to-end test.
+declare module '*/fixtures/satellite.mjs' {
+  type P = { lat: number; lon: number };
+  type Page = { width: number; height: number; tile: number; value(x: number, y: number): number | number[]; skip?(tx: number, ty: number): boolean; mask?: boolean };
+  export const SAT_PLACE: P;
+  export const SAT_SCENES: Array<{ daysAgo: number; sky: 'clear' | 'cloudy' | 'east' | 'roofs'; bits?: number }>;
+  export function sceneBlue(index: number): number;
+  export function sceneColour(de: number, dn: number, blue: number): [number, number, number];
+  export function utm(lat: number, lon: number, zone: number, south?: boolean): [number, number];
+  export function makeCog(o: { pages: Page[]; samples: number; origin: [number, number]; pixel: number; epsg: number; compress?: boolean; predictor?: boolean; bits?: number }): Uint8Array;
+  export function makeArchive(o?: { place?: P; scenes?: Array<{ daysAgo: number; sky: string }>; today?: () => Date }): {
+    dayOf(daysAgo: number): string;
+    answer(url: string, range?: string | null): { status: number; type: string; headers: Record<string, string>; body: string | Uint8Array };
+  };
+}

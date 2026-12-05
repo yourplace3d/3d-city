@@ -75,6 +75,9 @@
             any GeoJSON or CSV file with values per area works too. Five colours each hold a fifth of the areas in the square.
             Single points, such as sales, show only as medians of 100 m squares with at least five.</li>
           <li><strong>Your route,</strong> over any layer: a run, a ride or a race from a GPX or TCX file, with its steepest climbs, a height profile and a replay at the recorded pace.</li>
+          <li><strong>Satellite image,</strong> under any layer: the last confirmed photo of the square from space, and earlier ones back to 2016.
+            The Sentinel-2 satellites pass every few days, but often there are clouds; each picture comes with the satellite’s own map of clouds, and the app shows the newest one that is clear over your square
+            (“confirmed”), with its date. One pixel is 10 m: good on a square of 2–4 km, blurry on a small one. A few thin clouds or their shadows can slip through.</li>
         </ul>
         <h3>The model under the data</h3>
         <ul>
@@ -100,6 +103,8 @@
           <li>With the traffic layer on in Hamburg, the corners of the square you’re looking at go to the City of Hamburg’s traffic server, which returns its counts.</li>
           <li>“Find timetables for this place” downloads the <a href="https://mobilitydatabase.org/">Mobility Database</a>’s whole list of timetables, the same for everyone, and picks those for your place on your device;
             loading one downloads it from the Mobility Database, which so learns which timetable you chose, not where you’re looking.</li>
+          <li>The satellite image is read by your browser straight from the open Sentinel-2 archive, a public store on Amazon’s cloud, and only once you ask for an image.
+            That server so learns which part of which picture is read, as the map server does for map tiles. Share links name the picture shown.</li>
           <li>“Load for this square” (Homes and Income in the Netherlands) asks the Dutch statistics office’s map server (PDOK) for the corners of the square shown; the other sources are links you open yourself.</li>
         </ul>
       </section>
@@ -140,6 +145,8 @@
           <li>Rents (Homes): Zensus 2022, Statistische Ämter des Bundes und der Länder, <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>; the Freiburg example is cut from it</li>
           <li>Home values and incomes for the Netherlands: CBS, Kerncijfers wijken en buurten, via PDOK, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; the Amsterdam example is cut from it</li>
           <li>Home values and incomes for the US: U.S. Census Bureau, American Community Survey, via <a href="https://censusreporter.org/">Census Reporter</a></li>
+          <li>Satellite images: contains modified Copernicus Sentinel data (2015 to today), free under the <a href="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice">Copernicus terms</a>;
+            read from the <a href="https://registry.opendata.aws/sentinel-2-l2a-cogs/">Sentinel-2 archive on AWS Open Data</a>, kept by Element 84</li>
         </ul>
         <p>
           Your Place · Data is open source under the MIT licence:

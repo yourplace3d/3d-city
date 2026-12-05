@@ -13,6 +13,7 @@ import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
 import { StatusView } from './ui/status';
 import { RouteController } from './ui/route';
+import { SatelliteController } from './ui/satellite';
 import { SteepController } from './ui/steepness';
 import { TrafficController } from './ui/traffic';
 import { TRAFFIC_ATTRIBUTION } from './data/sources/hamburgTraffic';
@@ -67,6 +68,7 @@ const debug = {
   /** used by tools/video to drive the camera frame by frame */
   setCamera: (c: Parameters<Viewer['setCameraState']>[0]) => viewer.setCameraState(c),
   route: () => route?.debugInfo() ?? null,
+  satellite: () => satellite?.debugInfo() ?? null,
   steep: () => steep?.debugInfo() ?? null,
   traffic: () => traffic?.debugInfo() ?? null,
   transit: () => transit?.debugInfo() ?? null,
@@ -131,6 +133,18 @@ const route = new RouteController({
   say: (message, ms) => toast(message, ms),
 });
 route.setShown(true);
+// a satellite image lies under whichever layer is picked
+const satellite = new SatelliteController({
+  viewer,
+  model: () => model,
+  changed: () => {
+    writeHash();
+    describe();
+    const url = $<HTMLInputElement>('share-url');
+    if ($<HTMLDialogElement>('share-dialog').open) url.value = location.href;
+  },
+  say: (message, ms) => toast(message, ms),
+});
 const traffic: TrafficController = new TrafficController({
   viewer,
   model: () => model,
@@ -224,6 +238,8 @@ wide.addEventListener('change', updateInsets);
 // a shared route shows over the layer the link names (or steepness)
 if (state.route && !route.openLink(state.route)) state.route = null;
 routeSquare = !!state.route;
+// a shared satellite image comes with its place
+if (state.image) satellite.restore(state.image, true);
 traffic.setKind(state.traffic);
 traffic.setSpread(state.spread);
 setDataLayer(state.data ?? 'steep');
@@ -242,7 +258,10 @@ window.addEventListener('hashchange', () => {
   traffic.setKind(next.traffic);
   traffic.setSpread(next.spread);
   setDataLayer(next.data ?? state.data ?? 'steep');
-  if (!samePlace(next.center, state.center) || next.size !== state.size) {
+  // a pasted link with a satellite image: show that one (a link without one keeps what's on)
+  const movesOn = !samePlace(next.center, state.center) || next.size !== state.size;
+  if (next.image) satellite.restore(next.image, movesOn);
+  if (movesOn) {
     state = next;
     syncControls();
     void loadPlace(next.center, { camera: next.camera });
@@ -462,6 +481,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   transit?.attach(next, center);
   homes?.attach(next, center);
   income?.attach(next, center);
+  satellite?.attach(next, center);
   updateContourNote();
   status.set('terrain', 'done');
   debug.stage = 'terrain';
@@ -916,6 +936,8 @@ function describe(): void {
   }
   const routeLine = route?.describe();
   if (routeLine) lines.push(routeLine);
+  const satelliteLine = satellite?.describe();
+  if (satelliteLine) lines.push(satelliteLine);
   $('describe').textContent = lines.join(' ');
   const note = $('estimate-note');
   if (model.hasBuildings && s.estimatedShare >= 0.05) {
@@ -943,6 +965,7 @@ function writeHash(): void {
   state.camera = viewer.getCameraState();
   // the route goes into the link only when the user turned that on
   state.route = route?.linkCode() ?? null;
+  state.image = satellite?.sceneId() ?? null;
   const h = encodeState(state);
   if (`#${h}` !== location.hash) history.replaceState(null, '', `#${h}`);
 }
@@ -1011,7 +1034,9 @@ function bindShare(): void {
   });
 
   // third-party data on the model is credited on the image and the clip too
-  const dataCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? undefined));
+  const layerCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? undefined));
+  // and so is a satellite image under it
+  const dataCredit = () => [layerCredit(), satellite?.credit()].filter(Boolean).join(' · ') || undefined;
 
   const posterBtn = $<HTMLButtonElement>('poster-btn');
   posterBtn.addEventListener('click', async () => {

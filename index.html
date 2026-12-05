@@ -127,6 +127,10 @@
               <h2 id="card-income-title"><i class="swatch swatch-income" aria-hidden="true"></i><span data-t="dataLayers.income">Income</span></h2>
               <p data-t="cardIncome">What people earn, as building colours, per neighbourhood or district where statistics offices publish it. Find open data for your place in the panel, or load a file.</p>
             </section>
+            <section class="layer-card" aria-labelledby="card-sat-title">
+              <h2 id="card-sat-title"><i class="swatch swatch-sat" aria-hidden="true"></i><span data-t="satTitle">Satellite image</span></h2>
+              <p data-t="cardSat">The last confirmed photo of your place from space, with no clouds in the way, under any layer. Step back through the years to 2016. Free pictures from Europe’s Sentinel-2 satellites, 10 m to the pixel.</p>
+            </section>
           </div>
           <section class="layer-card route-card" aria-labelledby="card-route-title">
             <h2 id="card-route-title"><i class="swatch swatch-route" aria-hidden="true"></i><span data-t="dataLayers.route">Your route</span></h2>
@@ -321,6 +325,38 @@
               </div>
               <label class="check" id="route-trim-row"><input type="checkbox" id="route-trim" /> <span><span data-t="routeTrim">Hide the first and last 500 m</span><br /><small data-t="routeTrimNote">where a run from home starts and ends</small></span></label>
               <button type="button" class="btn btn-wide" id="route-remove" data-t="routeRemove">Remove route</button>
+            </div>
+          </div>
+          <div class="control sat-control" id="sat-control">
+            <div class="control-label">
+              <span id="sat-label"><i class="swatch swatch-sat" aria-hidden="true"></i><span data-t="satTitle">Satellite image</span></span>
+              <small id="sat-summary"></small>
+            </div>
+            <div id="sat-empty">
+              <button type="button" class="btn btn-wide" id="sat-show" data-t="satShow">Show the last confirmed image</button>
+              <p class="route-note"><span data-t="satWhat">The newest photo from space with no clouds over this place, laid under the model. It can be blurry: one pixel is 10 m.</span> <span data-t="satDownload">Loads about 1–5 MB to this device, in a few seconds.</span></p>
+            </div>
+            <div class="sat-loaded" id="sat-loaded" hidden>
+              <p class="sat-head"><span class="sat-kind" id="sat-kind"></span><span class="sat-date" id="sat-date"></span></p>
+              <div class="sat-steps" role="group" aria-label="Timeline" data-t-attr="aria-label:satTimeline">
+                <button type="button" class="btn" id="sat-earlier" data-t="satEarlier">‹ Earlier</button>
+                <button type="button" class="btn" id="sat-later" data-t="satLater">Later ›</button>
+                <button type="button" class="btn" id="sat-latest" data-t="satLatest">Newest</button>
+              </div>
+              <div class="sat-goto">
+                <select class="area-select" id="sat-month" aria-label="Month" data-t-attr="aria-label:satMonth"></select>
+                <select class="area-select" id="sat-year" aria-label="Year" data-t-attr="aria-label:satYear"></select>
+                <button type="button" class="btn" id="sat-go" data-t="satGo">Go</button>
+              </div>
+              <p class="route-note" id="sat-note"></p>
+              <p class="route-note traffic-credit" id="sat-credit"></p>
+            </div>
+            <p class="traffic-status" id="sat-status" role="status" hidden></p>
+            <div class="sat-actions">
+              <button type="button" class="btn" id="sat-stop" hidden data-t="satStop">Stop</button>
+              <button type="button" class="btn" id="sat-more" hidden data-t="satLookFurther">Look further back</button>
+              <button type="button" class="btn" id="sat-retry" hidden data-t="trafficRetry">Try again</button>
+              <button type="button" class="btn" id="sat-remove" hidden data-t="satRemove">Remove image</button>
             </div>
           </div>
           <div class="control">

@@ -2063,3 +2063,83 @@ a.fab {
   font-size: 13.5px;
   font-weight: 560;
 }
+
+/* ------------------------------------------------------------------ satellite image: the last confirmed photo, and back through time */
+
+#sat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#sat-label .swatch {
+  width: 14px;
+  height: 8px;
+  border-radius: 4px;
+}
+
+/* land, town, water as seen from above */
+.swatch-sat {
+  background: linear-gradient(90deg, #56713f 0 38%, #b3a488 38% 64%, #33566e 64%);
+}
+
+.sat-loaded {
+  display: grid;
+  gap: 8px;
+}
+
+.sat-head {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+}
+
+.sat-kind {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.sat-date {
+  font-weight: 600;
+}
+
+.sat-steps,
+.sat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sat-steps .btn,
+.sat-actions .btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sat-goto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+/* room for the longest month's name */
+.sat-goto #sat-month {
+  flex: 1.7;
+}
+
+.sat-goto .btn {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.sat-actions {
+  margin-top: 8px;
+}
+
+/* nothing to offer: no gap either */
+.sat-actions:not(:has(.btn:not([hidden]))) {
+  display: none;
+}
