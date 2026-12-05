@@ -1,8 +1,8 @@
 /**
  * The Public transport layer of Your Place · Data: trams, buses, trains and ferries moving
  * through the square as a timetable (GTFS) has them. The user loads their city's timetable file
- * (or tries Freiburg's, which we host); it is read in the browser, in a worker, and never
- * uploaded. The panel is the Traffic layer's: a bar chart of the day (trips into the square per
+ * (or tries the example we host, central Berlin's); it is read in the browser, in a worker, and
+ * never uploaded. The panel is the Traffic layer's: a bar chart of the day (trips into the square per
  * hour), a clock, a replay, and the lines as chips; tap a vehicle or a chip to see one line.
  *
  * The file stays in memory while the page is open, so moving to another square reads it again
@@ -15,6 +15,7 @@ import type { CityModel } from '../scene/cityModel';
 import type { Viewer } from '../scene/viewer';
 import { readTimetable, TimetableProblem, type Timetable } from '../data/sources/timetable';
 import { downloadFeed, feedSize, feedsFor, licenceName, loadCatalog, CATALOG_SITE, type CatalogFeed } from '../data/sources/feedCatalog';
+import { inDemoArea, touchesDemoArea, TRANSIT_DEMO } from '../data/sources/transitDemo';
 import { MAX_GTFS_BYTES } from '../data/sources/gtfs';
 import type { TransitMode } from '../data/sources/gtfs';
 import { DAY_S, dayRuns, dayWithin, runsPerHour, type TransitDay, type TransitLine } from '../data/match/transit';
@@ -37,8 +38,6 @@ export interface TransitHost {
   say(message: string, ms?: number): void;
 }
 
-/** Freiburg's centre, for the demo: Bertoldsbrunnen, where all the tram lines meet. */
-export const TRANSIT_DEMO = { center: { lat: 47.99555, lon: 7.85065 }, size: 2000 } as const;
 /** A square opened for a timetable that was loaded before a place. */
 const OPEN_SIZE = 2000;
 /** Replay speeds: timetable seconds per second. */
@@ -56,7 +55,7 @@ const MAX_LABELS = 10;
 
 type Status = 'empty' | 'reading' | 'ready' | 'outside' | 'error';
 
-/** A timetable shown: a file the user picked, one from the Mobility Database, or Freiburg's demo. */
+/** A timetable shown: a file the user picked, one from the Mobility Database, or the example we host. */
 interface Source {
   blob: Blob;
   demo: boolean;
@@ -64,11 +63,6 @@ interface Source {
   /** the file's name, for a file the user picked */
   name: string;
 }
-
-/** Freiburg's timetable, as we host it */
-const DEMO_FEED = { provider: 'Freiburger Verkehrs AG (VAG)', licence: 'https://www.govdata.de/dl-de/by-2-0' };
-
-
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const pad = (v: number) => String(v).padStart(2, '0');
@@ -193,14 +187,15 @@ export class TransitController {
     const list = this.sources.map((src, k) => {
       const { name, licence } = this.creditOf(src, k);
       const short = licence ? licenceName(licence) : null;
-      return short ? `${name} (${short})` : name;
+      // the example is a cut of the operator's file, and the licence asks to say so
+      return `${short ? `${name} (${short})` : name}${src.demo ? `, ${TRANSIT_DEMO.change}` : ''}`;
     });
     return list.length ? `Timetable: ${list.join('; ')}` : null;
   }
 
   /** Who made a timetable shown, and the link to its licence ('' when not known). */
   private creditOf(src: Source, k: number): { name: string; licence: string } {
-    if (src.demo) return { name: DEMO_FEED.provider, licence: DEMO_FEED.licence };
+    if (src.demo) return { name: TRANSIT_DEMO.provider, licence: TRANSIT_DEMO.licence };
     if (src.feed) return { name: src.feed.provider, licence: src.feed.licence };
     const agencies = this.timetable?.parts[k]?.agencies ?? [];
     return { name: agencies.join(', ') || src.name, licence: '' };
@@ -212,8 +207,10 @@ export class TransitController {
    */
   loadFile(file: Blob, opts: { demo?: boolean; feed?: CatalogFeed | null; name?: string; add?: boolean; go?: boolean } = {}): void {
     const src: Source = { blob: file, demo: !!opts.demo, feed: opts.feed ?? null, name: opts.name ?? (file instanceof File ? file.name : '') };
-    const add = !!opts.add && this.sources.length > 0;
-    this.sources = add ? [...this.sources, src] : [src];
+    // the example makes way for a timetable of the place: with both, central Berlin's trips would count twice
+    const others = opts.add ? this.sources.filter((s) => !s.demo) : [];
+    const add = others.length > 0;
+    this.sources = [...others, src];
     this.version++;
     // a file of one's own, with nothing else shown, may be for somewhere else: go where it runs
     this.fresh = !add && !src.demo && !src.feed;
@@ -231,7 +228,7 @@ export class TransitController {
     else this.refresh();
   }
 
-  /** Freiburg's timetable, which we host: open its centre with it. */
+  /** The example we host (central Berlin's timetable): open its centre with it. */
   async loadDemo(): Promise<void> {
     this.abort?.abort();
     this.abort = null;
@@ -243,12 +240,12 @@ export class TransitController {
       const res = await fetch(this.host.demoUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
-      // in Freiburg already: read it for this square; elsewhere, go to its centre first
+      // looking at a square the example covers: read it for this square; elsewhere, go to its centre first
       const c = this.last?.center;
       const model = this.host.model();
-      const there = !!c && !!model && this.last?.model === model && Math.abs(c.lat - TRANSIT_DEMO.center.lat) < 0.03 && Math.abs(c.lon - TRANSIT_DEMO.center.lon) < 0.05;
+      const there = !!c && !!model && this.last?.model === model && inDemoArea(c, model.sizeM);
       this.loadFile(blob, { demo: true, go: there });
-      if (!there) this.go(TRANSIT_DEMO.center, TRANSIT_DEMO.size, t.transitFreiburg);
+      if (!there) this.go(TRANSIT_DEMO.center, TRANSIT_DEMO.size, t.transitDemoCity);
     } catch (err) {
       console.warn('Demo timetable could not be loaded', err);
       this.fail('demo');
@@ -450,6 +447,7 @@ export class TransitController {
       time: this.time,
       runs: this.timetable?.runs.tIn.length ?? 0,
       dayRuns: day?.run.length ?? 0,
+      credit: this.credit(),
       lines: day?.lines.map((l) => `${l.mode}:${l.name}`) ?? [],
       perHour: day ? runsPerHour(day, this.pickedRoutes()) : [],
       vehicles: d?.overlay.vehicles.length ?? 0,
@@ -534,7 +532,9 @@ export class TransitController {
         if (this.host.model() !== square.model) return;
         this.timetable = tt;
         this.key = square.key;
-        if (!tt.runs.tIn.length) {
+        // the example outside its area: the few trains its file has there are not the place's timetable
+        const pastDemo = this.sources.every((src) => src.demo) && !touchesDemoArea(square.center, square.model.sizeM);
+        if (!tt.runs.tIn.length || pastDemo) {
           // a file just loaded with none of its lines here: go where it runs
           if (this.fresh && tt.busiest) {
             this.fresh = false;
@@ -545,6 +545,7 @@ export class TransitController {
           }
           this.status = 'outside';
           this.dayData = null;
+          this.renderLines();
           this.syncPanel();
           this.host.changed();
           return;
@@ -603,6 +604,7 @@ export class TransitController {
     this.detach(false);
     if (!day) {
       model.repaint();
+      this.syncPanel();
       return;
     }
     const overlay = new TransitDisplay(day, model.sizeM);
@@ -737,6 +739,7 @@ export class TransitController {
     const host = $('transit-lines');
     if (!day) {
       host.replaceChildren();
+      $('transit-modes').replaceChildren();
       return;
     }
     host.replaceChildren(
@@ -872,11 +875,10 @@ export class TransitController {
           : t.transitReading(pct)
         : s === 'error'
           ? (t.transitProblems[this.problem] ?? t.transitProblems.unreadable)
-          : s === 'outside'
-            ? t.transitOutside
-            : ready && !this.dayData!.run.length
-              ? t.transitNoTrips
-              : '');
+          : // where the example's file ends, say so: it explains the lines that are missing
+            [s === 'outside' ? t.transitOutside : ready && !this.dayData!.run.length ? t.transitNoTrips : '', (s === 'outside' || ready) && this.beyondDemo() ? this.demoAreaText() : '']
+              .filter(Boolean)
+              .join(' '));
     $('transit-status').textContent = text;
     $('transit-status').hidden = !text;
     const bar = $<HTMLProgressElement>('transit-progress');
@@ -904,6 +906,17 @@ export class TransitController {
     }
   }
 
+  /** What the example covers, in words. */
+  private demoAreaText(): string {
+    return t.transitDemoArea(num((TRANSIT_DEMO.half * 2) / 1000));
+  }
+
+  /** Whether the example is shown on a square that reaches beyond the area its file covers. */
+  private beyondDemo(): boolean {
+    const last = this.last;
+    return !!last && this.sources.some((src) => src.demo) && !inDemoArea(last.center, last.model.sizeM);
+  }
+
   /** The timetables shown, each with a way to take it away, and who to credit for them. */
   private renderSources(): void {
     const tt = this.timetable;
@@ -916,7 +929,7 @@ export class TransitController {
         const strong = document.createElement('strong');
         strong.textContent = name || '–';
         const small = document.createElement('small');
-        small.textContent = src.demo ? t.transitFreiburg : src.feed ? src.feed.place || src.feed.name : t.transitYourFile;
+        small.textContent = src.demo ? t.transitDemoPlace : src.feed ? src.feed.place || src.feed.name : t.transitYourFile;
         text.append(strong, small);
         const x = document.createElement('button');
         x.type = 'button';
@@ -947,6 +960,8 @@ export class TransitController {
         a.textContent = licenceName(licence) ?? t.transitLicence;
         parts.push(' (', a, ')');
       } else if (!src.demo && !src.feed) parts.push(` (${t.transitYourFile})`);
+      // the example is a cut of the operator's file, and the licence asks to say so
+      if (src.demo) parts.push(`, ${t.transitDemoCut}`);
     });
     if (this.sources.some((src) => src.feed)) {
       const a = document.createElement('a');
@@ -995,7 +1010,7 @@ export class TransitController {
         b.className = 'btn btn-small';
         const shown = this.sources.some((s) => s.feed?.url === f.url);
         const big = !!size && size > MAX_GTFS_BYTES;
-        b.textContent = shown ? t.transitFeedShown : big ? t.transitFeedTooBig : this.sources.length ? t.transitFeedAdd : t.transitFeedLoad;
+        b.textContent = shown ? t.transitFeedShown : big ? t.transitFeedTooBig : this.sources.some((s) => !s.demo) ? t.transitFeedAdd : t.transitFeedLoad;
         b.disabled = shown || big || busy;
         b.addEventListener('click', () => void this.loadFeed(f));
         li.append(text, b);

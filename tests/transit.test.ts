@@ -258,6 +258,38 @@ describe('runs through the square', () => {
     expect(weekday(before)).toBe(0);
     expect(before).toBeGreaterThanOrEqual(first);
   });
+
+  it('does not count a trip that ends before the square, though its line is drawn on into it', async () => {
+    // metres east of the centre, on its latitude
+    const lon = (e: number) => (CENTRE.lon + e / (111_320 * Math.cos((CENTRE.lat * Math.PI) / 180))).toFixed(6);
+    const feed = (stops: Array<[string, number]>, times: Array<[string, string]>, shape: number[]) => ({
+      'agency.txt': 'agency_id,agency_name,agency_url,agency_timezone\n1,Test,https://example.org,Europe/Berlin\n',
+      'routes.txt': 'route_id,agency_id,route_short_name,route_long_name,route_type\nX,1,X,,2\n',
+      'stops.txt': `stop_id,stop_name,stop_lat,stop_lon\n${stops.map(([id, e]) => `${id},${id},${CENTRE.lat},${lon(e)}`).join('\n')}\n`,
+      'calendar.txt': 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWD,1,1,1,1,1,1,1,20260101,20271231\n',
+      'trips.txt': 'route_id,service_id,trip_id,shape_id\nX,WD,t1,s1\n',
+      'stop_times.txt': `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${times.map(([id, t], i) => `t1,${t},${t},${id},${i + 1}`).join('\n')}\n`,
+      'shapes.txt': `shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n${shape.map((e, i) => `s1,${CENTRE.lat},${lon(e)},${i}`).join('\n')}\n`,
+    });
+    const through = async (files: Record<string, string>) => makeRuns(await cutGtfs(blob(zipFiles(files)), { center: CENTRE, sizeM: SIZE }), SIZE);
+    // the last stop is 500 m short of the square (±1000 m); the line runs on to a siding inside it
+    const short = await through(feed([['a', -4000], ['b', -1500]], [['a', '10:00:00'], ['b', '10:05:00']], [-4000, -1500, -800]));
+    expect(short.tIn.length).toBe(0);
+    // the same the other way: the line comes out of a depot in the square, the first stop is beyond it
+    const late = await through(feed([['a', 1500], ['b', 4000]], [['a', '10:00:00'], ['b', '10:05:00']], [800, 1500, 4000]));
+    expect(late.tIn.length).toBe(0);
+    // one stop further, into the square: a trip into it
+    const reaches = await through(feed([['a', -4000], ['b', -1500], ['c', -800]], [['a', '10:00:00'], ['b', '10:05:00'], ['c', '10:07:00']], [-4000, -1500, -800]));
+    expect(reaches.tIn.length).toBe(1);
+    expect(reaches.tOut[0]).toBe(10 * 3600 + 7 * 60);
+    // a round trip given by its two ends at one stop in the square: there for its time
+    const round = await through(feed([['a', 0]], [['a', '10:00:00'], ['a', '10:20:00']], [0, 300, 0]));
+    expect(round.tIn.length).toBe(1);
+    const at: VehicleAt = { e: 9, n: 9, dx: 0, dy: 0 };
+    expect(runAt(round, 0, 10 * 3600 + 600, at)).toBe(true);
+    expect(Math.hypot(at.e, at.n)).toBeLessThan(1);
+    expect(runAt(round, 0, 10 * 3600 + 25 * 60, at)).toBe(false);
+  });
 });
 
 describe('several timetables at once', () => {

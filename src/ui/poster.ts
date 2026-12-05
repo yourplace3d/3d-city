@@ -79,8 +79,16 @@ export async function makePoster(viewer: Viewer, info: PosterInfo, width = 2400)
   ctx.font = `400 ${Math.round(W * 0.0125)}px ${sans}`;
   ctx.textBaseline = 'bottom';
   ctx.fillText(ATTRIBUTION_TEXT, pad, H - footer * 0.12);
-  // a data layer's credit on its own line above
-  if (info.credit) ctx.fillText(info.credit, pad, H - footer * 0.12 - Math.round(W * 0.0125) * 1.45);
+  // a data layer's credit on its own line above, smaller where it is long (a timetable's and a satellite image's)
+  if (info.credit) {
+    const line = Math.round(W * 0.0125);
+    let px = line;
+    while (ctx.measureText(info.credit).width > W - 2 * pad && px > 8) {
+      px -= 1;
+      ctx.font = `400 ${px}px ${sans}`;
+    }
+    ctx.fillText(info.credit, pad, H - footer * 0.12 - line * 1.45);
+  }
 
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'));
 }

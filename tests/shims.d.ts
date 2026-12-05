@@ -12,9 +12,10 @@ declare module 'vt-pbf' {
 declare module 'node:zlib' {
   export function deflateSync(data: Uint8Array): Uint8Array;
 }
-// Node's fs, used to read the page's HTML.
+// Node's fs, used to read the page's HTML and the timetable we host.
 declare module 'node:fs' {
   export function readFileSync(path: string, encoding: 'utf8'): string;
+  export function readFileSync(path: string): Uint8Array;
 }
 // The made-up timetable shared with the end-to-end test.
 declare module '*/fixtures/transit.mjs' {

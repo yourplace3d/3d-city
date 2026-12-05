@@ -1,8 +1,8 @@
 /**
  * End-to-end checks for the Public transport layer of Your Place · Data, run by smoke.mjs: the
- * demo from the start page (Freiburg's timetable, answered from a made-up one), the day, the
+ * demo from the start page (central Berlin's timetable, answered from a made-up one), the day, the
  * chart, a vehicle tapped, a line picked, replay and its speed, the table, the description and
- * the link; then a timetable of your own picked while looking at another place
+ * the link, and a square beyond the area the demo covers; then a timetable of your own picked while looking at another place
  * (the app goes where it runs), a file that isn't one, and taking it away. Also checks the file
  * never goes out in a request, and that the panel fits a phone.
  */
@@ -10,8 +10,12 @@
 import { readFileSync } from 'node:fs';
 import { catalogCsv, gtfsZip } from './fixtures/transit.mjs';
 
-/** Freiburg's centre, where the demo opens (src/ui/transit.ts). */
-const DEMO = { lat: 47.99555, lon: 7.85065 };
+/** Alexanderplatz, where the demo opens (src/data/sources/transitDemo.ts). */
+const DEMO = { lat: 52.5219, lon: 13.4132 };
+/** A 2 km square 2.7 km north-east of it: it reaches beyond the 7 × 7 km the demo covers, and the S3 still runs through. */
+const DEMO_EDGE = { lat: 52.5462, lon: 13.453 };
+/** A square 8.3 km east of it, where the made-up file has a bus (R9): none of the area the demo covers. */
+const DEMO_PAST = { lat: 52.5219, lon: 13.5357 };
 /** The Hamburg of the made-up world, and a timetable 5 km north of it. */
 const HAMBURG = { lat: 53.5511, lon: 9.9937 };
 const ELSEWHERE = { lat: 53.5961, lon: 9.9937 };
@@ -20,7 +24,7 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   const dataBase = base;
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, acceptDownloads: true });
   await routeAll(ctx);
-  await ctx.route(/timetables\/freiburg-2026\.zip$/, (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: Buffer.from(gtfsZip(DEMO)) }));
+  await ctx.route(/timetables\/berlin-[\w-]+\.zip$/, (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: Buffer.from(gtfsZip(DEMO)) }));
   // the Mobility Database: its list, and two timetables for the made-up Hamburg
   const box = (c, d) => ({ south: c.lat - d, north: c.lat + d, west: c.lon - d * 1.6, east: c.lon + d * 1.6 });
   const catalog = catalogCsv([
@@ -34,6 +38,8 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
     const tag = /test-other/.test(route.request().url()) ? 'x' : '';
     route.fulfill({ status: 200, contentType: 'application/zip', headers: cors, body: Buffer.from(gtfsZip(HAMBURG, { tag })) });
   });
+  // and one for the demo's own place
+  await ctx.route(/files\.mobilitydatabase\.org\/test-far\/latest\.zip/, (route) => route.fulfill({ status: 200, contentType: 'application/zip', headers: cors, body: Buffer.from(gtfsZip(DEMO, { tag: 'f' })) }));
   const page = await ctx.newPage();
   watchConsole(page, 'transit');
   const requests = [];
@@ -66,11 +72,15 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   await page.waitForFunction(() => window.__yourPlace.transit().day === '2026-11-09', null, { timeout: 10000 }).catch(() => undefined);
   let x = await transit();
   const center = await page.evaluate(() => window.__yourPlace.state().center);
-  expect(x.status === 'ready' && x.demo && x.shown && Math.abs(center.lat - DEMO.lat) < 0.001 && /dl=transit/.test(await page.evaluate(() => location.hash)), `“Freiburg” opens its centre with the timetable on (${x.dayRuns} trips through the square)`);
+  expect(x.status === 'ready' && x.demo && x.shown && Math.abs(center.lat - DEMO.lat) < 0.001 && /dl=transit/.test(await page.evaluate(() => location.hash)), `“Berlin” opens its centre with the timetable on (${x.dayRuns} trips through the square)`);
   expect(x.lines.join(' ') === 'suburban:S3 subway:U4 tram:T1 bus:B2', `its lines are listed by mode: S-Bahn, U-Bahn, trams, buses (${x.lines.join(' ')})`);
   expect(sum(x.perHour) === x.dayRuns && x.perHour[3] === 0 && x.perHour[8] > 0, 'the chart counts every trip into the square once, by hour');
   expect((await page.locator('#transit-bars .tbar').count()) === 24 && (await page.locator('#transit-bars .tbar.on').count()) === 1 && (await page.locator('#transit-lines .chip').count()) === 4, 'the chart has a bar per hour, the hour shown marked, and a chip per line');
-  expect(/Freiburger Verkehrs AG/.test(await page.textContent('#transit-credit')) && /dl-de\/by-2-0/.test(await page.textContent('#transit-credit')), 'Freiburg’s timetable is credited with its licence');
+  const demoCredit = await page.textContent('#transit-credit');
+  expect(/VBB Verkehrsverbund Berlin-Brandenburg GmbH \(CC BY 4\.0\), cut down to central Berlin/.test(demoCredit), `Berlin’s timetable is credited with its licence, and as cut down (“${demoCredit}”)`);
+  const pictureCredit = await page.evaluate(() => window.__yourPlace.transit().credit);
+  expect(pictureCredit === 'Timetable: VBB Verkehrsverbund Berlin-Brandenburg GmbH (CC BY 4.0), cut down to central Berlin', `a downloaded picture or clip says the same (“${pictureCredit}”)`);
+  expect((await page.isHidden('#transit-status')) && /Central Berlin/.test(await page.textContent('#transit-sources')), 'in the area the demo covers the panel has nothing to add, and names it “Central Berlin”');
 
   // 08:00 on the chart
   const bars = await page.locator('#transit-bars').boundingBox();
@@ -186,15 +196,45 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   await page.waitForFunction(() => window.__yourPlace.transit().day === '2026-11-14', null, { timeout: 10000 }).catch(() => undefined);
   x = await transit();
   expect(x.lines.join(' ') === 'tram:T1' && x.dayRuns > 0, 'on a Saturday only the weekend lines run');
-  await page.fill('#transit-date', '2026-11-09');
-  await page.dispatchEvent('#transit-date', 'change');
-
-  // ---- timetables for this place, from the Mobility Database: load one, add another
   const monday = async () => {
     await page.fill('#transit-date', '2026-11-09');
     await page.dispatchEvent('#transit-date', 'change');
     await page.waitForFunction(() => window.__yourPlace.transit().day === '2026-11-09', null, { timeout: 10000 }).catch(() => undefined);
   };
+  await monday();
+
+  // ---- the demo holds central Berlin only: a square that reaches beyond it says so
+  await page.goto(`${dataBase}#lat=${DEMO_EDGE.lat}&lon=${DEMO_EDGE.lon}&km=2&ex=1.5&dl=transit`);
+  await waitStage(page, ['ready', 'error']);
+  await page.waitForFunction(() => ['outside', 'ready'].includes(window.__yourPlace.transit()?.status), null, { timeout: 60000 }).catch(() => undefined);
+  await monday();
+  x = await transit();
+  const edgeNote = await page.textContent('#transit-status');
+  expect(x.status === 'ready' && x.demo && x.lines.join(' ') === 'suburban:S3' && (await page.isVisible('#transit-status')) && /covers central Berlin only: 7 × 7 km around Alexanderplatz/.test(edgeNote), `a square that reaches beyond the demo’s area shows what it has and says where the demo ends (“${edgeNote}”)`);
+  await page.goto(`${dataBase}#lat=${DEMO_PAST.lat}&lon=${DEMO_PAST.lon}&km=2&ex=1.5&dl=transit`);
+  await waitStage(page, ['ready', 'error']);
+  await page.waitForFunction((d) => Math.abs((window.__yourPlace.state().center?.lon ?? 0) - d.lon) < 0.001 && ['outside', 'ready'].includes(window.__yourPlace.transit()?.status), DEMO_PAST, { timeout: 60000 }).catch(() => undefined);
+  x = await transit();
+  const pastNote = await page.textContent('#transit-status');
+  expect(x.status === 'outside' && x.runs > 0 && /None of this timetable’s lines.+covers central Berlin only/.test(pastNote) && (await page.isVisible('#transit-go')), `outside the demo’s area nothing is shown, though its file has a bus there: the panel says why and offers the way back (“${pastNote}”)`);
+  expect((await page.locator('#transit-lines .chip').count()) === 0 && (await page.locator('#transit-modes li').count()) === 0, 'and the lines of the square before are gone from the panel');
+
+  // ---- the demo makes way for a timetable of the place: with both, its trips would count twice
+  await page.click('#transit-go');
+  await page.waitForFunction((d) => Math.abs((window.__yourPlace.state().center?.lon ?? 0) - d.lon) < 0.01 && window.__yourPlace.stage === 'ready' && window.__yourPlace.transit()?.status === 'ready', DEMO, { timeout: 180000 }).catch(() => undefined);
+  await monday();
+  const demoRuns = (await transit()).dayRuns;
+  await page.click('#transit-find-btn');
+  await page.waitForSelector('#transit-feeds li', { timeout: 20000 }).catch(() => undefined);
+  const offer = await page.textContent('#transit-feeds li:nth-child(1) button');
+  await page.click('#transit-feeds li:nth-child(1) button');
+  await page.waitForFunction(() => window.__yourPlace.transit()?.status === 'ready' && !window.__yourPlace.transit().demo, null, { timeout: 60000 }).catch(() => undefined);
+  await monday();
+  x = await transit();
+  const tookOver = await page.textContent('#transit-credit');
+  expect(offer === 'Load' && x.sources.join() === 'test-far' && x.dayRuns === demoRuns && x.lines.join(' ') === 'suburban:S3f subway:U4f tram:T1f bus:B2f' && /Far Away/.test(tookOver) && !/VBB/.test(tookOver), `a timetable loaded from the list takes the demo’s place instead of going on top of it (${demoRuns} trips before, ${x.dayRuns} after; “${tookOver}”)`);
+
+  // ---- timetables for this place, from the Mobility Database: load one, add another
   await page.goto('about:blank');
   await page.goto(`${dataBase}#lat=${HAMBURG.lat}&lon=${HAMBURG.lon}&km=2&ex=1.5&dl=transit`);
   await waitStage(page, ['ready', 'error']);
@@ -234,7 +274,7 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   await page.goto('about:blank');
   await page.goto(`${dataBase}#lat=${HAMBURG.lat}&lon=${HAMBURG.lon}&km=2&ex=1.5&dl=transit`);
   await waitStage(page, ['ready', 'error']);
-  expect((await page.isVisible('#transit-load-btn')) && (await page.isVisible('#transit-demo')), 'without a timetable, the panel offers to load one or try Freiburg’s');
+  expect((await page.isVisible('#transit-load-btn')) && (await page.isVisible('#transit-demo')), 'without a timetable, the panel offers to load one or try Berlin’s');
   requests.length = 0;
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#transit-load-btn')]);
   await fc.setFiles({ name: 'my-city-gtfs.zip', mimeType: 'application/zip', buffer: Buffer.from(gtfsZip(ELSEWHERE)) });
@@ -270,7 +310,7 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   // ---- a phone
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   await routeAll(phone);
-  await phone.route(/timetables\/freiburg-2026\.zip$/, (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: Buffer.from(gtfsZip(DEMO)) }));
+  await phone.route(/timetables\/berlin-[\w-]+\.zip$/, (route) => route.fulfill({ status: 200, contentType: 'application/zip', body: Buffer.from(gtfsZip(DEMO)) }));
   const pp = await phone.newPage();
   watchConsole(pp, 'transit-phone');
   await pp.goto(`${dataBase}#lat=${HAMBURG.lat}&lon=${HAMBURG.lon}&km=2&ex=1.5&dl=transit`);

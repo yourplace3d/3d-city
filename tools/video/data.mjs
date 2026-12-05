@@ -1,5 +1,5 @@
 // Renders the Your Place · Data video from live data, with the app as it looks: Steepness and a run in
-// San Francisco, a day of Hamburg's traffic, Freiburg's trams and buses from its timetable, Freiburg's
+// San Francisco, a day of Hamburg's traffic, Berlin's trains, trams and buses from its timetable, Freiburg's
 // rents and Amsterdam's incomes, each with a caption, then an end card. Frames are captured one by one
 // (exact timing even with software rendering) and encoded with ffmpeg.
 //
@@ -78,10 +78,10 @@ const SCENES = [
   },
   {
     key: 'transit',
-    hash: 'lat=47.99555&lon=7.85065&km=2&ex=1.5&dl=transit',
+    hash: 'lat=52.5219&lon=13.4132&km=2&ex=1.5&dl=transit',
     seconds: 8,
-    title: 'Every tram and bus, from the timetable',
-    sub: 'Load your city’s GTFS file, or find it in one tap · Freiburg, 7:30 to 8:50',
+    title: 'Every train, tram and bus, from the timetable',
+    sub: 'Load your city’s GTFS file, or find it in one tap · Berlin, 7:30 to 8:50',
     setup: async (page) => page.evaluate(() => document.querySelector('#transit-demo').click()),
     ready: () => window.__yourPlace.transit()?.status === 'ready' && window.__yourPlace.transit()?.shown,
     cam: { az: [20, -8], tilt: [38, 48], dist: [0.82, 0.7] },
@@ -386,7 +386,7 @@ const OVERLAY_HTML = `
       <div class="free">Free · No sign-up · Your files never leave your browser</div>
       <div class="url">${SITE}</div>
       <div class="credits">Map data © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap · Terrain: Mapzen, AWS Terrain Tiles ·
-        Traffic counts: Freie und Hansestadt Hamburg · Timetable: Freiburger Verkehrs AG · Rents: Zensus 2022 (dl-de/by-2-0) · Incomes: CBS (CC BY 4.0)</div>
+        Traffic counts: Freie und Hansestadt Hamburg · Timetable: VBB Verkehrsverbund Berlin-Brandenburg GmbH (CC BY 4.0), cut down · Rents: Zensus 2022 (dl-de/by-2-0) · Incomes: CBS (CC BY 4.0)</div>
     </div>
   </div>`;
 

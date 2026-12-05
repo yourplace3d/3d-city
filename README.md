@@ -41,7 +41,8 @@ shows over whichever layer you pick.
   lines as chips. Tap a vehicle or a chip to see one line; pick any day the timetable has. The file is read
   in the browser, in a background worker, and never uploaded: a city's or a region's file works (Hamburg's
   39 MB file opens in about 10 seconds), a whole country's is too big. If the square shown has none of its
-  lines, the app goes to where it is busiest. "Try Freiburg's timetable" loads Freiburg's, which we host.
+  lines, the app goes to where it is busiest. "Try Berlin's timetable" loads central Berlin's, which we host
+  (7 × 7 km around Alexanderplatz; the panel says so where a square reaches beyond it).
   Lines are painted in their mode's colour (trains green, U-Bahn blue and dashed, trams red, buses grey,
   ferries dark yellow); replays at 10 minutes or an hour a second leave fading trails. It's the plan, not
   live, so delays don't show.
@@ -198,10 +199,13 @@ Design notes:
 - Timetables found for a place: the [Mobility Database](https://mobilitydatabase.org/) by MobilityData,
   its list and its copies of each operator's file. Each timetable is credited in the panel with its
   operator and licence, as the list gives them.
-- Freiburg's timetable (the public transport demo, `public/timetables/`): Freiburger Verkehrs AG (VAG),
-  [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), cut down to the files and columns the app reads.
-  It runs until 12 December 2026; replace it with the next year's file. A timetable of your own is
-  credited with the operators named in it.
+- Central Berlin's timetable (the public transport demo, `public/timetables/`): VBB Verkehrsverbund
+  Berlin-Brandenburg GmbH, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut down by
+  `tools/timetable/cut.mjs` to what runs in 7 × 7 km around Alexanderplatz and to the files and columns
+  the app reads, for 14 December 2026 to 24 March 2027: the days on which VBB's file has every
+  operator's trips whole (the S-Bahn's thin out after that). On other days the app shows the nearest
+  one with the same weekday. Remake it by late March 2027; the README there says how. A timetable of
+  your own is credited with the operators named in it.
 - Homes and Income sources, each credited in the panel and on images: Zensus 2022, Statistische Ämter
   des Bundes und der Länder ([dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)); CBS, Kerncijfers wijken
   en buurten, via PDOK ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); U.S. Census Bureau,
@@ -282,7 +286,7 @@ opening it, a dropped TCX file, a FIT file, a phone, and that the file never lea
 (Hamburg's API answered from `e2e/fixtures/traffic.mjs`): outside Hamburg, a failed answer and retry, the
 traffic streets, the spread slider and its link, the chart by pointer and keyboard, a counting point of its
 own, the table, replay, bikes, and a route riding on them. Public
-transport (a made-up timetable, `e2e/fixtures/transit.mjs`): the Freiburg demo, the day, the chart by
+transport (a made-up timetable, `e2e/fixtures/transit.mjs`): the Berlin demo and where it ends, the day, the chart by
 pointer and keyboard, a vehicle tapped, a line's chip, replay and its speed, the table, a
 file of your own that opens where it runs, a square it doesn't reach, a file that isn't one, a phone, and
 that the file never leaves the browser. Homes and Income (`e2e/fixtures/areas.mjs`): both examples, a

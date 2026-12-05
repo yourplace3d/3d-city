@@ -17,6 +17,7 @@ import { SatelliteController } from './ui/satellite';
 import { SteepController } from './ui/steepness';
 import { TrafficController } from './ui/traffic';
 import { TRAFFIC_ATTRIBUTION } from './data/sources/hamburgTraffic';
+import { TRANSIT_DEMO } from './data/sources/transitDemo';
 import { TransitController } from './ui/transit';
 import { bindQuickPlay } from './ui/quickPlay';
 import type { ClipSource } from './ui/clipSource';
@@ -174,7 +175,7 @@ const transit: TransitController = new TransitController({
     describe();
     if (model) applyPin(model);
   },
-  demoUrl: './timetables/freiburg-2026.zip',
+  demoUrl: `./${TRANSIT_DEMO.file}`,
   say: (message, ms) => toast(message, ms),
 });
 

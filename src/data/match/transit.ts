@@ -267,7 +267,10 @@ function makePattern(cut: GtfsCut, k: number, h: number, paths: TransitPath[]): 
   let k1 = d.length - 1;
   for (let i = d.length - 1; i >= 0; i--) if (d[i] >= hi) k1 = i;
   if (k1 <= k0) {
-    // the square lies before the first stop or after the last: the stretch to the nearest two
+    // the square lies before the first stop or after the last: the line is drawn there (to a siding, a
+    // turning loop), but the trip doesn't run there, so it is not a trip into the square
+    if (d[d.length - 1] < lo || d[0] > hi) return null;
+    // stops at one place in the square (a round trip given by its two ends): the stretch to the nearest two
     if (k0 >= d.length - 1) k0 = d.length - 2;
     k1 = k0 + 1;
   }

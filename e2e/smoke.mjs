@@ -8,7 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, normalize } from 'node:path';
@@ -258,9 +258,12 @@ try {
   expect(/^https:\/\/.+\/$/.test(head.canonical) && !head.canonical.includes('%'), `canonical link is an absolute URL (${head.canonical})`);
   expect(head.ogImage === `${head.canonical}og.jpg` && head.twitterCard === 'summary_large_image', 'link previews point at the preview image');
   expect(head.ld?.['@type'] === 'WebApplication' && head.ld.url === head.canonical, 'structured data describes the app');
-  for (const f of ['og.jpg', 'sitemap.xml', 'robots.txt', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'screenshot.jpg', 'manifest.webmanifest', 'about/index.html', 'timetables/freiburg-2026.zip', 'areas/freiburg-rent-2022.csv', 'areas/amsterdam-income-cbs.geojson']) {
+  for (const f of ['og.jpg', 'sitemap.xml', 'robots.txt', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'screenshot.jpg', 'manifest.webmanifest', 'about/index.html', 'areas/freiburg-rent-2022.csv', 'areas/amsterdam-income-cbs.geojson']) {
     expect(existsSync(join(dist, f)), `build includes ${f}`);
   }
+  // (its name changes with every remake: src/data/sources/transitDemo.ts has it)
+  const timetables = existsSync(join(dist, 'timetables')) ? readdirSync(join(dist, 'timetables')).filter((f) => /^berlin-[\w-]+\.zip$/.test(f)) : [];
+  expect(timetables.length === 1, `build includes the timetable example, and only the one in use (${timetables.join(', ') || 'none'})`);
   const sitemap = readFileSync(join(dist, 'sitemap.xml'), 'utf8');
   expect(sitemap.includes(`<loc>${head.canonical}</loc>`) && sitemap.includes(`<loc>${head.canonical}about/</loc>`) && !sitemap.includes(`${head.canonical}data/`), 'sitemap lists the app and the about page');
   expect(!existsSync(join(dist, 'data')), 'the build is the data app alone: no second app in it');

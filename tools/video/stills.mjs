@@ -68,18 +68,18 @@ const SCENES = [
   },
   {
     key: 'transit',
-    hash: 'lat=47.99555&lon=7.85065&km=2&ex=1.5&dl=transit',
+    hash: 'lat=52.5219&lon=13.4132&km=2&ex=1.5&dl=transit',
     setup: click('#transit-demo'),
     ready: () => window.__yourPlace.transit()?.status === 'ready' && window.__yourPlace.transit()?.shown,
     prepare: async (page) => {
       await page.evaluate(() => window.__yourPlace.transitAt(8.5 * 3600, 300));
       return {};
     },
-    kicker: 'Freiburg im Breisgau · a weekday, 8:30',
-    title: 'Every tram and bus, from the timetable',
+    kicker: 'Berlin, Alexanderplatz · a weekday, 8:30',
+    title: 'Every train, tram and bus, from the timetable',
     text: 'Where the timetable puts each vehicle at 8:30, with a trail of its last five minutes. Lines are drawn in the colour of their mode. The plan, not live positions.',
     legend: '#transit-modes',
-    source: 'Timetable: Freiburger Verkehrs AG (VAG), GTFS (dl-de/by-2-0)',
+    source: 'Timetable: VBB Verkehrsverbund Berlin-Brandenburg GmbH (CC BY 4.0), cut down to central Berlin',
     cam: { az: 6, tilt: 46, dist: 0.76 },
   },
   {
