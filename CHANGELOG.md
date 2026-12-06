@@ -12,6 +12,7 @@
 - A play button in the bar at the bottom, next to the place's name, whenever something moves in time (the timetable, the traffic counts or your route): it plays and pauses with the panel closed, and shows the time (or how far along the route).
 - Your route is no longer one of the layers: it has its own place under the layer switch and on the start page, and shows over any layer. On Steepness only the route is coloured.
 - The first layers of the new data-layer engine (`src/data/`): sources, matching to the model, time and playback, and displays, ready for more open data.
+- Anonymous usage counts, to see how much Your Place · Data is used: the app opened, and each layer shown on a place (once a page load for each layer), add one to a number for the day. Nothing about the visitor is sent or kept: no ID, no cookie, nothing stored on the device, not the place, not a file. Counted only once the page is touched, so link checkers and search engines don't count; never in the way, so the app works the same when the counter is slow, down or blocked. The about page says what is counted. The database part is `docs/supabase/counts.sql`.
 
 ## Before 1.0
 
