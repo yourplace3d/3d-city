@@ -25,6 +25,7 @@ import { MAP_COLOURS, MAP_PALETTES, type MapPalette } from './export/streetMap';
 import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
 import { StatusView } from './ui/status';
+import { count } from './count';
 import { area, direction, distance, num, scale as localScale, t, translatePage } from './i18n';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -155,6 +156,8 @@ window.addEventListener('hashchange', () => {
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('./sw.js').catch(() => undefined);
 }
+// anonymous usage counts (src/count.ts): the app opened, counted once someone touches the page
+count('open');
 
 // ------------------------------------------------------------------ loading pipeline
 
@@ -423,6 +426,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   if (debug.stage === 'ready') {
     showGestureTip();
     offerOwnPlace();
+    count('model');
   }
 }
 
@@ -1194,6 +1198,7 @@ function bindShare(): void {
       files.push({ name: 'README.txt', data: new TextEncoder().encode(readme) });
       const zip = makeZip(files);
       saveBlob(new Blob([zip], { type: 'application/zip' }), exportFileName(name, state.size, `map-${block}x${block}-${s.mm / 10}cm.zip`));
+      count('print', done.colour ? '3mf' : 'stl');
       msg.textContent = t.seriesAllSaved(num(squares.length), num(zip.byteLength / 1048576, zip.byteLength < 10485760 ? 1 : 0));
     } catch (err) {
       console.error(err);
@@ -1369,6 +1374,7 @@ function bindShare(): void {
       if (sheet) await new Promise((r) => window.setTimeout(r, 30)); // let the message show
       const blob = sheet ? await makeMapPoster(sheet, info, poster.palette) : await makePoster(viewer, info);
       saveBlob(blob, sheet ? exportFileName(info.title, info.sizeM, 'map.png') : posterFileName(info.title, info.sizeM));
+      count('poster', sheet ? 'map' : 'view');
       msg.textContent = '';
       dialog.close();
       toast(t.posterSaved);
@@ -1407,6 +1413,7 @@ function bindShare(): void {
       const stl = terrain.colour ? await to3mf(tris, name, about, filaments()) : toBinaryStl(tris, about);
       if (terrain.colour) saveBlob(new Blob([stl], { type: 'model/3mf' }), exportFileName(name, state.size, `${seriesPart()}${printMm / 10}cm.3mf`));
       else saveBlob(new Blob([stl], { type: 'model/stl' }), exportFileName(name, state.size, `${seriesPart()}${printMm / 10}cm.stl`));
+      count('print', terrain.colour ? '3mf' : 'stl');
       const mb = num(stl.byteLength / 1048576, stl.byteLength < 10485760 ? 1 : 0);
       const depth = label ? Math.round(label.depthMm) : 0;
       const cm = num(printMm / 10);
@@ -1466,6 +1473,7 @@ function bindShare(): void {
     files.push({ name: 'README.txt', data: new TextEncoder().encode(readme) });
     const zip = makeZip(files);
     saveBlob(new Blob([zip], { type: 'application/zip' }), exportFileName(name, state.size, `${seriesPart()}${n}x${n}-tiles-${printMm / 10}cm.zip`));
+    count('print', terrain.colour ? '3mf' : 'stl');
     const triangles = tiles.reduce((s, t) => s + t.tris.count, 0);
     const mb = num(zip.byteLength / 1048576, zip.byteLength < 10485760 ? 1 : 0);
     const left = broken ? t.brokenInTile : '';
