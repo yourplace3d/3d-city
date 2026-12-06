@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0 — unreleased
+
+- Anonymous usage counts, to see how much Your Place is used: the app opened, a model built, a poster or a 3D print file saved each add one to a number for the day. Nothing about the visitor is sent or kept: no ID, no cookie, nothing stored on the device, not the place. Counted only once the page is touched, so link checkers and search engines don't count; never in the way, so the app works the same when the counter is slow, down or blocked. The about page says what is counted. The database part is `docs/supabase/counts.sql`.
+
 ## 1.9.1 — 2026-12-04
 
 - Street map poster: the title, the line under it and the text below keep the same distances in every browser. On iPad and iPhone the title sat lower, close to the orange line. Seen on a poster of Lisbon.

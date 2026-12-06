@@ -207,7 +207,10 @@ Design notes:
 
 ## Privacy
 
-No account, no cookies, no analytics, no server of its own. What you type in the search box goes from
+No account, no cookies, no tracking. To see how much the app is used, it counts a few things
+anonymously: the app opened, a model built, a poster or a print file saved, each one number per day in a
+small Supabase database (`src/count.ts`, `docs/supabase/counts.sql`). Nothing about the visitor is sent
+or kept: no ID, nothing stored on the device, not the place. What you type in the search box goes from
 your browser to Photon or Nominatim; share links hold only coordinates, the view and the buildings
 you corrected; map data you loaded is cached on your device, and your corrections are kept there too.
 
