@@ -29,6 +29,10 @@
     "e2e": "npm run build && node e2e/smoke.mjs"
   },
   "dependencies": {
+    "@capacitor/core": "8.6.3",
+    "@capacitor/filesystem": "8.1.6",
+    "@capacitor/ios": "8.6.3",
+    "@capacitor/share": "8.0.3",
     "@mapbox/vector-tile": "2.0.3",
     "earcut": "3.2.4",
     "pbf": "4.0.1",
@@ -36,6 +40,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.3",
     "@types/three": "0.187.0",
     "geojson-vt": "4.0.2",
     "typescript": "5.9.3",
