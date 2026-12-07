@@ -1041,6 +1041,14 @@ input[type='range'] {
   background: rgba(20, 16, 10, 0.35);
 }
 
+/* In the iPhone app the page reaches under the clock and the home bar (on the website, Safari's own
+   bars keep them clear), so a tall dialog stays between the two. */
+.in-app .dialog {
+  top: var(--safe-top);
+  bottom: var(--safe-bottom);
+  max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 2em - 6px);
+}
+
 .dialog-inner {
   display: flex;
   flex-direction: column;

@@ -26,6 +26,7 @@ import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
 import { StatusView } from './ui/status';
 import { count } from './count';
+import { inApp, linkAboutPage, markApp, webAddress } from './ios/app';
 import { area, direction, distance, num, scale as localScale, t, translatePage } from './i18n';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -43,6 +44,10 @@ const PRESETS: Array<{ name: string; detail: string; center: LngLat; size: AreaS
 
 // the page's texts in the visitor's language, before anything reads them
 translatePage();
+if (inApp) {
+  markApp();
+  linkAboutPage();
+}
 const app = $('app');
 /** the landing page's title; a loaded place puts its name in the tab instead */
 const HOME_TITLE = document.title;
@@ -153,7 +158,8 @@ window.addEventListener('hashchange', () => {
   }
 });
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// the iPhone app has its files on the phone already
+if ('serviceWorker' in navigator && import.meta.env.PROD && !inApp) {
   navigator.serviceWorker.register('./sw.js').catch(() => undefined);
 }
 // anonymous usage counts (src/count.ts): the app opened, counted once someone touches the page
@@ -423,6 +429,8 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   if (stale()) return;
   debug.timings.total = performance.now() - t0;
   debug.stage = status.get('buildings') === 'error' || status.get('layers') === 'error' ? 'error' : 'ready';
+  // in the iPhone app the console goes to Xcode's log: how long the place took on the phone
+  if (inApp) console.info(`Your Place: ${debug.stage} in ${Math.round(debug.timings.total)} ms`, JSON.stringify(debug.timings));
   if (debug.stage === 'ready') {
     showGestureTip();
     offerOwnPlace();
@@ -967,8 +975,12 @@ function toast(message: string, ms = 2200): void {
   toastTimer = window.setTimeout(() => (t.hidden = true), ms);
 }
 
-/** Hand a generated file to the browser as a download. */
-function saveBlob(blob: Blob, name: string): void {
+/**
+ * Hand a generated file to the browser as a download. In the iPhone app a download does nothing, so the
+ * file goes to the share sheet instead; false when the sheet was closed without saving.
+ */
+async function saveBlob(blob: Blob, name: string): Promise<boolean> {
+  if (inApp) return (await import('./ios/share')).shareFile(blob, name);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -976,6 +988,7 @@ function saveBlob(blob: Blob, name: string): void {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return true;
 }
 
 function bindShare(): void {
@@ -1197,7 +1210,10 @@ function bindShare(): void {
       ].filter((l, i, a) => l || a[i - 1]).join('\n');
       files.push({ name: 'README.txt', data: new TextEncoder().encode(readme) });
       const zip = makeZip(files);
-      saveBlob(new Blob([zip], { type: 'application/zip' }), exportFileName(name, state.size, `map-${block}x${block}-${s.mm / 10}cm.zip`));
+      if (!(await saveBlob(new Blob([zip], { type: 'application/zip' }), exportFileName(name, state.size, `map-${block}x${block}-${s.mm / 10}cm.zip`)))) {
+        msg.textContent = '';
+        return;
+      }
       count('print', done.colour ? '3mf' : 'stl');
       msg.textContent = t.seriesAllSaved(num(squares.length), num(zip.byteLength / 1048576, zip.byteLength < 10485760 ? 1 : 0));
     } catch (err) {
@@ -1333,7 +1349,7 @@ function bindShare(): void {
 
   $('share-btn').addEventListener('click', () => {
     writeHash();
-    url.value = location.href;
+    url.value = inApp ? webAddress() : location.href;
     msg.textContent = '';
     updatePrintNote();
     const place = placeLabel || (state.center ? formatLatLon(state.center) : '');
@@ -1373,7 +1389,10 @@ function bindShare(): void {
       const sheet = poster.style === 'map' ? model.mapSheet() : null;
       if (sheet) await new Promise((r) => window.setTimeout(r, 30)); // let the message show
       const blob = sheet ? await makeMapPoster(sheet, info, poster.palette) : await makePoster(viewer, info);
-      saveBlob(blob, sheet ? exportFileName(info.title, info.sizeM, 'map.png') : posterFileName(info.title, info.sizeM));
+      if (!(await saveBlob(blob, sheet ? exportFileName(info.title, info.sizeM, 'map.png') : posterFileName(info.title, info.sizeM)))) {
+        msg.textContent = '';
+        return;
+      }
       count('poster', sheet ? 'map' : 'view');
       msg.textContent = '';
       dialog.close();
@@ -1411,8 +1430,13 @@ function bindShare(): void {
       const label = $<HTMLInputElement>('print-ledge').checked ? addLabel(tris, await loadGlyphs(), [name, subtitle()], printMm, PRINT_BASE_MM) : null;
       const about = `${name}, ${seriesHeader()}${state.size / 1000} km, ${scale}, terrain x${state.exaggeration.toFixed(1)}`;
       const stl = terrain.colour ? await to3mf(tris, name, about, filaments()) : toBinaryStl(tris, about);
-      if (terrain.colour) saveBlob(new Blob([stl], { type: 'model/3mf' }), exportFileName(name, state.size, `${seriesPart()}${printMm / 10}cm.3mf`));
-      else saveBlob(new Blob([stl], { type: 'model/stl' }), exportFileName(name, state.size, `${seriesPart()}${printMm / 10}cm.stl`));
+      const saved = terrain.colour
+        ? await saveBlob(new Blob([stl], { type: 'model/3mf' }), exportFileName(name, state.size, `${seriesPart()}${printMm / 10}cm.3mf`))
+        : await saveBlob(new Blob([stl], { type: 'model/stl' }), exportFileName(name, state.size, `${seriesPart()}${printMm / 10}cm.stl`));
+      if (!saved) {
+        msg.textContent = '';
+        return;
+      }
       count('print', terrain.colour ? '3mf' : 'stl');
       const mb = num(stl.byteLength / 1048576, stl.byteLength < 10485760 ? 1 : 0);
       const depth = label ? Math.round(label.depthMm) : 0;
@@ -1472,7 +1496,10 @@ function bindShare(): void {
     ].filter((l, i, a) => l || a[i - 1]).join('\n');
     files.push({ name: 'README.txt', data: new TextEncoder().encode(readme) });
     const zip = makeZip(files);
-    saveBlob(new Blob([zip], { type: 'application/zip' }), exportFileName(name, state.size, `${seriesPart()}${n}x${n}-tiles-${printMm / 10}cm.zip`));
+    if (!(await saveBlob(new Blob([zip], { type: 'application/zip' }), exportFileName(name, state.size, `${seriesPart()}${n}x${n}-tiles-${printMm / 10}cm.zip`)))) {
+      msg.textContent = '';
+      return;
+    }
     count('print', terrain.colour ? '3mf' : 'stl');
     const triangles = tiles.reduce((s, t) => s + t.tris.count, 0);
     const mb = num(zip.byteLength / 1048576, zip.byteLength < 10485760 ? 1 : 0);
