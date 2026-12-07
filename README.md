@@ -195,7 +195,10 @@ Design notes:
 
 ## Privacy
 
-No account, no cookies, no analytics, no server of its own. What you type in the search box goes from
+No account, no cookies, no tracking. To see how much the app is used, it counts a few things
+anonymously: the app opened, and which layers are shown, each one number per day in a small Supabase
+database (`src/count.ts`, `docs/supabase/counts.sql`). Nothing about the visitor is sent or kept: no ID,
+nothing stored on the device, not the place, not a file. What you type in the search box goes from
 your browser to Photon or Nominatim; share links hold only coordinates and the view; map data you
 loaded is cached on your device. A route file is read in your browser and never uploaded or stored, and
 no search service is asked where it runs; a share link includes the route only if you tick that, and then

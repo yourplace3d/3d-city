@@ -12,6 +12,7 @@ import { makePoster, posterFileName } from './ui/poster';
 import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
 import { StatusView } from './ui/status';
+import { count } from './count';
 import { RouteController } from './ui/route';
 import { SteepController } from './ui/steepness';
 import { TrafficController } from './ui/traffic';
@@ -37,6 +38,8 @@ let state: ViewState = decodeState(location.hash);
 const OWN_KEY = 'yp:own';
 let inviteOwn = !!state.center && !readFlag(OWN_KEY);
 let model: CityModel | null = null;
+// the data layers counted in this page load (countLayer); nothing is kept in the browser for it
+const layersCounted = new Set<DataLayerId>();
 let placeLabel = '';
 /** set when a shared link to open country is named after the nearest village */
 let placeNear = '';
@@ -258,6 +261,8 @@ window.addEventListener('hashchange', () => {
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('./sw.js').catch(() => undefined);
 }
+// anonymous usage counts (src/count.ts): the app opened, counted once someone touches the page
+count('open');
 
 // ------------------------------------------------------------------ loading pipeline
 
@@ -523,6 +528,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   if (debug.stage === 'ready') {
     showGestureTip();
     offerOwnPlace();
+    countLayer();
   }
 }
 
@@ -557,6 +563,14 @@ function setDataLayer(layer: DataLayerId): void {
   describe();
   writeHash();
   viewer.requestRender();
+  countLayer();
+}
+
+/** Anonymous usage counts (src/count.ts): a layer shown on a place, once a page load for each layer. */
+function countLayer(): void {
+  if (!model || !state.data || layersCounted.has(state.data)) return;
+  layersCounted.add(state.data);
+  count('layer', state.data);
 }
 
 /** Steepness colours the roads, or only the route when one is loaded. */
