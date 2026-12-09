@@ -121,6 +121,39 @@ export function utmInverse(x: number, y: number, zone: number, south = false): [
   return [lam / DEG, phi / DEG];
 }
 
+// ------------------------------------------------------------------ Mollweide (ESRI:54009)
+
+/** The sphere ESRI:54009 uses: WGS84's semi-major axis, as PROJ's +proj=moll with +datum=WGS84 does. */
+const R_MOLL = 6378137;
+
+/** θ for a latitude: 2θ + sin 2θ = π sin φ (Newton's method; a few steps reach a micrometre). */
+function mollTheta(phi: number): number {
+  if (Math.abs(Math.abs(phi) - Math.PI / 2) < 1e-12) return phi;
+  const target = Math.PI * Math.sin(phi);
+  let t = phi;
+  for (let i = 0; i < 30; i++) {
+    const d = (2 * t + Math.sin(2 * t) - target) / (2 + 2 * Math.cos(2 * t));
+    t -= d;
+    if (Math.abs(d) < 1e-13) break;
+  }
+  return t;
+}
+
+/** Longitude, latitude (degrees) to Mollweide metres (ESRI:54009, the JRC's world population grid). */
+export function mollweideForward(lon: number, lat: number): [number, number] {
+  const t = mollTheta(lat * DEG);
+  return [((R_MOLL * 2 * Math.SQRT2) / Math.PI) * lon * DEG * Math.cos(t), R_MOLL * Math.SQRT2 * Math.sin(t)];
+}
+
+/** Mollweide metres (ESRI:54009) to longitude, latitude (degrees). */
+export function mollweideInverse(x: number, y: number): [number, number] {
+  const t = Math.asin(Math.max(-1, Math.min(1, y / (R_MOLL * Math.SQRT2))));
+  const phi = Math.asin(Math.max(-1, Math.min(1, (2 * t + Math.sin(2 * t)) / Math.PI)));
+  const c = Math.cos(t);
+  const lam = c < 1e-12 ? 0 : (Math.PI * x) / (2 * R_MOLL * Math.SQRT2 * c);
+  return [lam / DEG, phi / DEG];
+}
+
 // ------------------------------------------------------------------ by name
 
 const R_MERC = 6378137;

@@ -240,7 +240,7 @@ describe('values on the model', () => {
 
 describe('where to get values', () => {
   it('lists the open sources we know for a place', () => {
-    const ids = (layer: 'homes' | 'income', lat: number, lon: number) => providersFor(layer, lat, lon).map((p) => p.id);
+    const ids = (layer: 'homes' | 'income' | 'people', lat: number, lon: number) => providersFor(layer, lat, lon).map((p) => p.id);
     expect(ids('homes', 47.99555, 7.85065)).toEqual(['de-census-rent']);
     expect(ids('income', 47.99555, 7.85065)).toEqual([]);
     expect(ids('homes', 52.37, 4.895)).toEqual(['nl-cbs-homes']);
@@ -248,8 +248,13 @@ describe('where to get values', () => {
     expect(ids('income', 37.7749, -122.4194)).toEqual(['us-acs-income']);
     expect(ids('homes', 61.2, -149.9)).toEqual(['us-acs-homes']);
     expect(ids('homes', -33.87, 151.2)).toEqual([]);
-    // every source either loads in one tap or links to its download
-    for (const p of AREA_PROVIDERS) expect(!!p.load || !!p.link).toBe(true);
+    // people: counted where a census has 100 m squares, the JRC's estimate anywhere
+    expect(ids('people', 52.37, 4.895)).toEqual(['nl-cbs-people', 'world-ghs-pop']);
+    expect(ids('people', 47.99555, 7.85065)).toEqual(['world-ghs-pop', 'de-census-people']);
+    expect(ids('people', -33.87, 151.2)).toEqual(['world-ghs-pop']);
+    expect(ids('people', -54.8, -68.3)).toEqual(['world-ghs-pop']);
+    // every source either loads in one tap (from a link, or read for the square) or links to its download
+    for (const p of AREA_PROVIDERS) expect(!!p.load || !!p.read || !!p.link).toBe(true);
   });
 
   it('asks CBS for the square’s box only, in longitude and latitude', () => {
@@ -269,6 +274,13 @@ describe('where to get values', () => {
     expect(pickColumn(cols, 'homes')).toBe(1);
     expect(pickColumn(cols, 'income')).toBe(2);
     expect(pickColumn(['aantalInwoners'], 'homes')).toBe(0);
+    // residents per 100 m square: the census's, CBS's (as renamed when read) and the JRC's estimate
+    expect(profileOf('Einwohner', 100)?.measure).toBe('peopleCounted');
+    expect(profileOf('CBS_VIERKANT_INWONERS', 100)?.credit.text).toMatch(/100 meter/);
+    expect(profileOf('GHS_POP_E2025', 100)?.estimate).toBe(true);
+    // a district's "Einwohner" is all its residents, not a square's: no profile, no census credit
+    expect(profileOf('Einwohner', 0)).toBeNull();
+    expect(pickColumn(['Name', 'Einwohner'], 'people', 100)).toBe(1);
   });
 
   it('places the square the same way as the rest of the model', async () => {

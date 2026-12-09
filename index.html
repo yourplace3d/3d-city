@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Your Place · Data · open data about your city in 3D</title>
-    <meta name="description" content="Where it gets steep, traffic in Hamburg, trams and buses by your city’s timetable, rents and incomes, and your run or ride, on a 3D model of any place. Free." />
+    <meta name="description" content="Steep streets, traffic in Hamburg, trams and buses by your city’s timetable, rents, incomes, people per square and your run, on a 3D model of any place. Free." />
     <link rel="canonical" href="%SITE_URL%" />
     <meta name="theme-color" content="#ebe7df" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1c1b19" media="(prefers-color-scheme: dark)" />
@@ -16,7 +16,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Your Place · Data" />
     <meta property="og:title" content="Your Place · Data · open data about your city in 3D" />
-    <meta property="og:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents and incomes. Free, in your browser." />
+    <meta property="og:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents, incomes and people per square. Free, in your browser." />
     <meta property="og:url" content="%SITE_URL%" />
     <meta property="og:image" content="%SITE_URL%og.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -25,7 +25,7 @@
     <meta property="og:locale" content="en_GB" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Your Place · Data · open data about your city in 3D" />
-    <meta name="twitter:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents and incomes. Free, in your browser." />
+    <meta name="twitter:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents, incomes and people per square. Free, in your browser." />
     <meta name="twitter:image" content="%SITE_URL%og.jpg" />
     <meta name="twitter:image:alt" content="Freiburg’s buildings coloured by rent per m² on a 3D model, in Your Place · Data" />
 
@@ -35,7 +35,7 @@
         "@type": "WebApplication",
         "name": "Your Place · Data",
         "url": "%SITE_URL%",
-        "description": "Open data on a 3D model of any place: steepness of roads and paths, hourly traffic counts in Hamburg, public transport moving by your city’s timetable (GTFS), rents, home values and incomes per area from open data, and your own run, ride or race route with its height profile.",
+        "description": "Open data on a 3D model of any place: steepness of roads and paths, hourly traffic counts in Hamburg, public transport moving by your city’s timetable (GTFS), rents, home values, incomes and residents per area from open data, and your own run, ride or race route with its height profile.",
         "applicationCategory": "ReferenceApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires a browser with WebGL 2",
@@ -104,7 +104,7 @@
         <div class="welcome-inner">
           <p class="eyebrow">Your Place · Data</p>
           <h1 id="welcome-title" data-t="dataWelcomeTitle">Your city, through data</h1>
-          <p class="lede" data-t="dataWelcomeLede">Open data about a city on a 3D model: how steep its streets are, how busy, how its trams and buses run, what homes cost and what people earn. Search a place, then pick a layer.</p>
+          <p class="lede" data-t="dataWelcomeLede">Open data about a city on a 3D model: how steep its streets are, how busy, how its trams and buses run, what homes cost, what people earn and how many live there. Search a place, then pick a layer.</p>
           <div class="layer-cards">
             <section class="layer-card" aria-labelledby="card-steep-title">
               <h2 id="card-steep-title"><i class="swatch swatch-steep" aria-hidden="true"></i><span data-t="dataLayers.steep">Steepness</span></h2>
@@ -126,6 +126,10 @@
             <section class="layer-card" aria-labelledby="card-income-title">
               <h2 id="card-income-title"><i class="swatch swatch-income" aria-hidden="true"></i><span data-t="dataLayers.income">Income</span></h2>
               <p data-t="cardIncome">What people earn, as building colours, per neighbourhood or district where statistics offices publish it. Find open data for your place in the panel, or load a file.</p>
+            </section>
+            <section class="layer-card" aria-labelledby="card-people-title">
+              <h2 id="card-people-title"><i class="swatch swatch-people" aria-hidden="true"></i><span data-t="dataLayers.people">People</span></h2>
+              <p data-t="cardPeople">How many people live in each 100 m square, as building colours: an estimate anywhere in the world, counted by the census where it’s published.</p>
             </section>
           </div>
           <section class="layer-card route-card" aria-labelledby="card-route-title">
@@ -181,6 +185,7 @@
               <button type="button" role="radio" data-value="transit" aria-checked="false" tabindex="-1"><i class="swatch swatch-transit" aria-hidden="true"></i><span data-t="transitShort">Transport</span></button>
               <button type="button" role="radio" data-value="homes" aria-checked="false" tabindex="-1"><i class="swatch swatch-homes" aria-hidden="true"></i><span data-t="dataLayers.homes">Homes</span></button>
               <button type="button" role="radio" data-value="income" aria-checked="false" tabindex="-1"><i class="swatch swatch-income" aria-hidden="true"></i><span data-t="dataLayers.income">Income</span></button>
+              <button type="button" role="radio" data-value="people" aria-checked="false" tabindex="-1"><i class="swatch swatch-people" aria-hidden="true"></i><span data-t="dataLayers.people">People</span></button>
             </div>
             <div class="steep-legend" id="steep-legend">
               <ul class="steep-scale" id="steep-scale"></ul>
@@ -284,6 +289,7 @@
             </div>
             <div class="area-control" id="homes-control" hidden></div>
             <div class="area-control" id="income-control" hidden></div>
+            <div class="area-control" id="people-control" hidden></div>
           </div>
           <div class="control route-control" id="route-control">
             <div class="control-label">

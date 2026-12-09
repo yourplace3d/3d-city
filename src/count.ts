@@ -3,8 +3,8 @@
  * on a place (once a page load for each layer). Each adds 1 to a number for the day in a small database
  * (`docs/supabase/counts.sql`, the same one as Your Place's).
  *
- * What is sent is the app's name, the event and, for a layer, its name (steep, traffic, transit, homes or
- * income). Nothing about the visitor: no ID, no cookie, nothing kept in the browser, not the place, not a
+ * What is sent is the app's name, the event and, for a layer, its name (steep, traffic, transit, homes,
+ * income or people). Nothing about the visitor: no ID, no cookie, nothing kept in the browser, not the place, not a
  * file they loaded, not the page's address. Like any request it reaches the server from the visitor's
  * internet address, which the count does not keep. The about page says so.
  *

@@ -1968,7 +1968,8 @@ a.fab {
 }
 
 .swatch-homes,
-.swatch-income {
+.swatch-income,
+.swatch-people {
   background: linear-gradient(90deg, #6da7ec 0 33%, #256abf 33% 66%, #0d366b 66%);
 }
 

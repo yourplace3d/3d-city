@@ -34,3 +34,20 @@ declare module '*/fixtures/areas.mjs' {
   export function areasGeoJson(center: C, opts?: { tag?: string }): { type: string; features: Array<{ type: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: number[][][] } }> };
   export function pointsCsv(center: C): string;
 }
+// The made-up population grid (a tiled BigTIFF) and Dutch squares shared with the end-to-end test.
+declare module '*/fixtures/people.mjs' {
+  type C = { lat: number; lon: number };
+  export function mollweide(lon: number, lat: number): [number, number];
+  export const crowd: (x: number, y: number) => number;
+  export function ghsTiff(opts: {
+    center: C;
+    half?: number;
+    tile?: number;
+    value?: (x: number, y: number, col: number, row: number) => number;
+    empty?: number[];
+    nodata?: (col: number, row: number) => boolean;
+  }): { bytes: Uint8Array; x0: number; y0: number; size: number; tiles: number; cx: number; cy: number };
+  export function rangeReply(bytes: Uint8Array, rangeHeader: string | undefined): { status: number; body: Uint8Array; headers?: Record<string, string> };
+  export const CBS_CENTRE: C;
+  export function cbsSquares(bboxParam: string): { type: string; features: Array<{ type: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: number[][][][] } }> };
+}

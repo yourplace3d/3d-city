@@ -1,13 +1,16 @@
 /**
- * End-to-end checks for the Homes and Income layers of Your Place · Data, run by smoke.mjs: the
+ * End-to-end checks for the Homes, Income and People layers of Your Place · Data, run by smoke.mjs: the
  * examples from the start page (Freiburg's census rents, Amsterdam's incomes, the files we host),
  * a place with no source known, CBS's figures in one tap (answered from made-up neighbourhoods),
  * the census's ZIP loaded as it comes in Stuttgart (where the made-up world has buildings), taps
  * on buildings, another file and another column, a file for elsewhere, files it can't use, taking
- * it away. Also checks a file never goes out in a request, and that the panel fits a phone.
+ * it away. People: the JRC's estimate in one tap (range reads of a made-up grid, never the whole
+ * file), CBS's counted squares in one tap, the census example. Also checks a file never goes out in a
+ * request, and that the panel fits a phone.
  */
 
 import { areasGeoJson, censusZip } from './fixtures/areas.mjs';
+import { cbsSquares, ghsTiff, rangeReply } from './fixtures/people.mjs';
 
 const FREIBURG = { lat: 47.99555, lon: 7.85065 };
 const AMSTERDAM = { lat: 52.3702, lon: 4.8952 };
@@ -25,6 +28,21 @@ export async function areaChecks({ browser, base, routeAll, expect, watchConsole
   await ctx.route(/service\.pdok\.nl\/cbs\/wijkenbuurten\//, (route) => {
     pdok.push(route.request().url());
     route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(areasGeoJson(AMSTERDAM, { tag: ' (CBS)' })) });
+  });
+  // CBS's 100 m squares, answered from a made-up grid around Amsterdam
+  const squares = [];
+  await ctx.route(/service\.pdok\.nl\/cbs\/vierkantstatistieken100m\//, (route) => {
+    squares.push(route.request().url());
+    route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(cbsSquares(new URL(route.request().url()).searchParams.get('bbox'))) });
+  });
+  // the JRC's world grid (5.7 GB): answered, range by range, from a made-up one around Stuttgart
+  const ghsFile = ghsTiff({ center: STUTTGART });
+  const ghs = [];
+  await ctx.route(/jrc-ghsl\.s3\.amazonaws\.com\//, (route) => {
+    const range = route.request().headers().range;
+    const reply = rangeReply(ghsFile.bytes, range);
+    ghs.push({ url: route.request().url(), range, bytes: reply.body.length });
+    route.fulfill({ status: reply.status, contentType: 'image/tiff', headers: { ...cors, ...(reply.headers ?? {}) }, body: reply.body });
   });
   const page = await ctx.newPage();
   watchConsole(page, 'areas');
@@ -65,13 +83,13 @@ export async function areaChecks({ browser, base, routeAll, expect, watchConsole
     }, [where, skip]);
   };
   /** taps buildings where `where` holds until one has a value; that value */
-  const tapValue = async (where) => {
+  const tapValue = async (where, layer = 'homes') => {
     for (let k = 0; k < 6; k++) {
       const b = await buildingAt(where, k);
       if (!b) return null;
       await page.mouse.click(b.x, b.y);
       await page.waitForTimeout(400);
-      const v = (await areas('homes')).atPin;
+      const v = (await areas(layer)).atPin;
       if (v !== null) return v;
     }
     return null;
@@ -80,7 +98,7 @@ export async function areaChecks({ browser, base, routeAll, expect, watchConsole
   // ---- the examples: a place searched, the layer, then the panel's example
   await page.goto(dataBase);
   await page.waitForSelector('#card-homes-title', { state: 'visible' });
-  expect((await page.isVisible('#card-income-title')) && !(await page.$('.layer-card .chip')), 'the start page has cards for Homes and Income, without example places');
+  expect((await page.isVisible('#card-income-title')) && (await page.isVisible('#card-people-title')) && !(await page.$('.layer-card .chip')), 'the start page has cards for Homes, Income and People, without example places');
   await page.fill('#search-input', 'Stuttgart');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__yourPlace?.stage === 'ready', null, { timeout: 180000 });
@@ -207,6 +225,71 @@ export async function areaChecks({ browser, base, routeAll, expect, watchConsole
   await pick('homes', { name: 'Filosofi2019_carreaux_200m_csv.7z', mimeType: 'application/x-7z-compressed', buffer: Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c, 0, 4, 1, 2, 3]) });
   x = await areas('homes');
   expect(x.status === 'error' && x.problem === 'sevenZip' && /7z/.test(await text('#homes-control .traffic-status')) && (await page.isVisible('#homes-control [data-act="load"]')), 'a 7z file gets told to unpack it first, and another can be picked');
+
+  // ---- People in Stuttgart: the JRC's estimate in one tap, the census's count to download
+  await page.goto('about:blank');
+  await page.goto(`${dataBase}#lat=${STUTTGART.lat}&lon=${STUTTGART.lon}&km=2&ex=1.5&dl=people`);
+  await waitStage(page, ['ready', 'error']);
+  x = await areas('people');
+  const popLink = page.locator('#people-control .area-provider a');
+  expect(
+    x.status === 'empty' && x.providers.join() === 'world-ghs-pop,de-census-people' && /destatis\.de\/.+Zensus2022_Bevoelkerungszahl\.zip$/.test((await popLink.getAttribute('href')) ?? '') && /18 MB/.test(await popLink.textContent()),
+    'People in Stuttgart: the JRC’s estimate loads in one tap, the census’s count (18 MB) is linked to download',
+  );
+  ghs.length = 0;
+  requests.length = 0;
+  await page.click('#people-control [data-act="provider"][data-id="world-ghs-pop"]');
+  await page.waitForFunction(() => window.__yourPlace.areas('people')?.source?.provider === 'world-ghs-pop', null, { timeout: 30000 }).catch(() => undefined);
+  await ready('people');
+  x = await areas('people');
+  const served = ghs.reduce((a, r) => a + r.bytes, 0);
+  expect(
+    x.status === 'ready' && x.column === 'GHS_POP_E2025' && x.geometry === 'cells' && x.areas > 300 && x.tinted && /dl=people/.test(await page.evaluate(() => location.hash)),
+    `“Load for this square” reads the JRC’s people per 100 m for the square (${x.areas} squares) and colours the buildings`,
+  );
+  expect(
+    ghs.length > 0 && ghs.length < 16 && ghs.every((r) => /^bytes=\d+-\d+$/.test(r.range ?? '') && /GHS_POP_E2025_GLOBE_R2023A_54009_100_V1_0\.tif$/.test(r.url)) && served < 200000,
+    `only the parts of the 5.7 GB file the square needs are read: ${ghs.length} ranges, ${Math.round(served / 1000)} kB`,
+  );
+  const popPanel = await text('#people-control');
+  expect(/This is an estimate/.test(popPanel) && /Residents, estimated/.test(popPanel) && /GHS-POP R2023A/.test(await text('#people-control .traffic-credit')) && /CC BY 4\.0/.test(await text('#people-control .traffic-credit')), 'the panel says it’s an estimate, and credits the JRC with its licence');
+  expect(/At the pin: \d/.test(await text('#people-control .area-pin')) && /Residents, estimated/.test(await text('#describe')), `the panel says how many live where the pin is (${x.atPin}), and so does the model’s description`);
+  const busy = await tapValue('Math.hypot(e, n) < 300', 'people');
+  const quiet = await tapValue('Math.hypot(e, n) > 800', 'people');
+  expect(busy !== null && quiet !== null && busy > quiet, `a tap on a building tells its square’s residents: ${busy} near the middle, ${quiet} further out`);
+  await settle(page, 800);
+  await shot(page, 'q6-people-estimate');
+
+  // ---- People in Amsterdam: CBS's counted squares, in one tap
+  await page.goto('about:blank');
+  await page.goto(`${dataBase}#lat=${AMSTERDAM.lat}&lon=${AMSTERDAM.lon}&km=2&ex=1.5&dl=people`);
+  await waitStage(page, ['ready', 'error']);
+  x = await areas('people');
+  expect(x.providers.join() === 'nl-cbs-people,world-ghs-pop', 'in Amsterdam the panel offers CBS’s counted squares first, then the estimate');
+  squares.length = 0;
+  await page.click('#people-control [data-act="provider"][data-id="nl-cbs-people"]');
+  await page.waitForFunction(() => window.__yourPlace.areas('people')?.source?.provider === 'nl-cbs-people', null, { timeout: 30000 }).catch(() => undefined);
+  await ready('people');
+  x = await areas('people');
+  expect(
+    x.status === 'ready' && x.column === 'CBS_VIERKANT_INWONERS' && x.geometry === 'cells' && x.areas > 400 && squares.length === 4 && squares.every((u) => new URL(u).searchParams.get('propertyName') === 'aantalInwoners'),
+    `CBS’s squares come in 4 pieces, residents only, each square once (${x.areas} squares)`,
+  );
+  const cbsPanel = await text('#people-control');
+  expect(/Residents, counted/.test(cbsPanel) && !/This is an estimate/.test(cbsPanel) && /100 meter/.test(await text('#people-control .traffic-credit')), 'counted squares are not called an estimate, and CBS is credited');
+  await settle(page, 600);
+  await shot(page, 'q7-people-cbs');
+
+  // ---- the People example: Freiburg's census
+  await page.click('#people-control [data-act="remove"]');
+  await page.click('#people-control [data-act="demo"]');
+  await page.waitForFunction((d) => Math.abs((window.__yourPlace.state().center?.lat ?? 0) - d.lat) < 0.001, FREIBURG, { timeout: 60000 }).catch(() => undefined);
+  await ready('people');
+  x = await areas('people');
+  expect(
+    x.status === 'ready' && x.source.demo && x.column === 'Einwohner' && x.geometry === 'cells' && x.areas > 300 && /Zensus 2022/.test(await text('#people-control .traffic-credit')),
+    `its example opens Freiburg with the 2022 census’s residents per 100 m (${x.areas} squares)`,
+  );
   await ctx.close();
 
   // ---- someone opening a shared view, for the first time: invited to look at their own city
@@ -238,7 +321,7 @@ export async function areaChecks({ browser, base, routeAll, expect, watchConsole
   await pp.locator('#homes-control .area-legend').scrollIntoViewIfNeeded();
   await settle(pp, 400);
   const overflow = await pp.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(overflow <= 0 && (await pp.isVisible('#homes-control .area-legend')) && (await pp.isVisible('#data-layer-group [data-value="income"]')), 'the Homes panel and all five layers fit a phone');
+  expect(overflow <= 0 && (await pp.isVisible('#homes-control .area-legend')) && (await pp.isVisible('#data-layer-group [data-value="income"]')) && (await pp.isVisible('#data-layer-group [data-value="people"]')), 'the Homes panel and all six layers fit a phone');
   await shot(pp, 'q5-homes-phone');
   await phone.close();
 }
