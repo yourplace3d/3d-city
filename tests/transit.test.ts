@@ -285,6 +285,8 @@ describe('runs through the square', () => {
     // a round trip given by its two ends at one stop in the square: there for its time
     const round = await through(feed([['a', 0]], [['a', '10:00:00'], ['a', '10:20:00']], [0, 300, 0]));
     expect(round.tIn.length).toBe(1);
+    // (from its first time to its last: the model shows a run from tIn to tOut, a minute more at each end)
+    expect([round.tIn[0], round.tOut[0]]).toEqual([10 * 3600, 10 * 3600 + 20 * 60]);
     const at: VehicleAt = { e: 9, n: 9, dx: 0, dy: 0 };
     expect(runAt(round, 0, 10 * 3600 + 600, at)).toBe(true);
     expect(Math.hypot(at.e, at.n)).toBeLessThan(1);

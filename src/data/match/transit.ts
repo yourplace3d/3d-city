@@ -225,7 +225,9 @@ export function makeRuns(cut: GtfsCut, sizeM: number): TransitRuns {
         dep.push(times.dep[i] + shift);
       }
       tIn.push(Math.round(timeAt(pat.d, times.arr, times.dep, pat.lo) + shift));
-      tOut.push(Math.round(timeAt(pat.d, times.arr, times.dep, pat.hi) + shift));
+      // (stops at one place, a round trip given by its two ends: there until the last one's time, not the first's)
+      const still = pat.d[pat.d.length - 1] <= pat.d[0];
+      tOut.push(Math.round((still ? times.arr[pat.d.length - 1] : timeAt(pat.d, times.arr, times.dep, pat.hi)) + shift));
     }
   }
   runFirst.push(at.length);

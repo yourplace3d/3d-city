@@ -44,8 +44,8 @@ describe('the timetable example we host', () => {
     const runs = makeRuns(cut, size);
     expect(cut.timeZone).toBe('Europe/Berlin');
     expect(cut.hasShapes).toBe(true);
-    // some months of days (it is cut to those for which the operators' trips are all there)
-    expect(cut.lastDay - cut.firstDay).toBeGreaterThan(60);
+    // some weeks of days (it is cut to those for which the operators' and the lines' trips are all there)
+    expect(cut.lastDay - cut.firstDay).toBeGreaterThan(40);
     // named after the month of its first day, so a remade file cannot keep the name browsers hold the old one under
     expect(TRANSIT_DEMO.file).toContain(`-${new Date(cut.firstDay * 86_400_000).toISOString().slice(0, 7)}.zip`);
     // the first Tuesday, one in the middle and the last: none of them a city with a network missing
@@ -73,5 +73,20 @@ describe('the timetable example we host', () => {
     expect(middle.run.length).toBeGreaterThan(4000);
     const lines = new Set(middle.lines.map((l) => `${l.mode}:${l.name}`));
     for (const line of ['rail:RE1', 'suburban:S5', 'subway:U2', 'subway:U8', 'tram:M4', 'bus:100']) expect(lines.has(line), line).toBe(true);
+    // and no line gone on a day of the first week or the last, anywhere in the area: the app shows those two
+    // weeks for every day before and after the file's. (An operator's total hides a line: the U3 had no trips
+    // in the first four weeks of VBB's file, and a file cut from those days passed every check above.)
+    const all = makeRuns(await cutGtfs(file, { center, sizeM: half * 2 }), half * 2);
+    const perLine = (d: number) => new Map(dayRuns(all, d).lines.map((l) => [`${l.mode}:${l.name}`, l.runs]));
+    const mid = Math.round((cut.firstDay + cut.lastDay) / 2);
+    for (let i = 0; i < 7; i++) {
+      for (const d of [cut.firstDay + i, cut.lastDay - i]) {
+        // against the same weekday in the middle of the file
+        const usual = perLine(d + Math.round((mid - d) / 7) * 7);
+        const day = perLine(d);
+        const thin = [...usual].filter(([line, n]) => n >= 40 && (day.get(line) ?? 0) < n / 2).map(([line]) => line);
+        expect(thin, `lines with under half of their trips on ${new Date(d * 86_400_000).toISOString().slice(0, 10)}`).toEqual([]);
+      }
+    }
   }, 120_000);
 });

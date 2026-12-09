@@ -2,8 +2,8 @@
  * The timetable example we host (`public/timetables/`): central Berlin, cut from the timetable
  * of the Verkehrsverbund Berlin-Brandenburg by `tools/timetable/cut.mjs`. A whole city's file is
  * too big for one tap, so the example holds only what runs in a box around its centre, and the
- * panel says so where a square reaches beyond it. It holds the days on which every operator's
- * trips are in VBB's file (`public/timetables/README.txt` has them, and how to remake it).
+ * panel says so where a square reaches beyond it. It holds days on which every operator's and
+ * every line's trips are in VBB's file (`public/timetables/README.txt` has them, and how to remake it).
  */
 
 import type { LngLat } from '../../geo/projection';
@@ -19,7 +19,7 @@ export const TRANSIT_DEMO = {
    * Named after the month of its first day: a remade file gets a new name, because a browser that
    * has the old one keeps it under its name (the service worker serves what it has).
    */
-  file: 'timetables/berlin-2026-12.zip',
+  file: 'timetables/berlin-2027-01.zip',
   provider: 'VBB Verkehrsverbund Berlin-Brandenburg GmbH',
   licence: 'https://creativecommons.org/licenses/by/4.0/',
   /** what we changed, for the credit on a picture (in English like the rest of that line; the panel says it in the user's language) */

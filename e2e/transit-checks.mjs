@@ -79,7 +79,7 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   const demoCredit = await page.textContent('#transit-credit');
   expect(/VBB Verkehrsverbund Berlin-Brandenburg GmbH \(CC BY 4\.0\), cut down to central Berlin/.test(demoCredit), `Berlin’s timetable is credited with its licence, and as cut down (“${demoCredit}”)`);
   const pictureCredit = await page.evaluate(() => window.__yourPlace.transit().credit);
-  expect(pictureCredit === 'Timetable: VBB Verkehrsverbund Berlin-Brandenburg GmbH (CC BY 4.0), cut down to central Berlin', `a downloaded picture or clip says the same (“${pictureCredit}”)`);
+  expect(pictureCredit === 'Timetable: VBB Verkehrsverbund Berlin-Brandenburg GmbH (CC BY 4.0), cut down to central Berlin', `the credit handed to a downloaded picture or clip says the same (“${pictureCredit}”)`);
   expect((await page.isHidden('#transit-status')) && /Central Berlin/.test(await page.textContent('#transit-sources')), 'in the area the demo covers the panel has nothing to add, and names it “Central Berlin”');
 
   // 08:00 on the chart
@@ -224,6 +224,12 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   await page.waitForFunction((d) => Math.abs((window.__yourPlace.state().center?.lon ?? 0) - d.lon) < 0.01 && window.__yourPlace.stage === 'ready' && window.__yourPlace.transit()?.status === 'ready', DEMO, { timeout: 180000 }).catch(() => undefined);
   await monday();
   const demoRuns = (await transit()).dayRuns;
+  // (a file added to it that can't be read doesn't take it away: the example is set aside only until the other is read)
+  const [notOne] = await Promise.all([page.waitForEvent('filechooser'), page.click('#transit-another')]);
+  await notOne.setFiles({ name: 'photos.zip', mimeType: 'application/zip', buffer: Buffer.from('not a zip at all') });
+  await page.waitForFunction(() => /isn’t a ZIP file/.test(document.querySelector('#toast')?.textContent ?? '') && window.__yourPlace.transit()?.status === 'ready', null, { timeout: 30000 }).catch(() => undefined);
+  x = await transit();
+  expect(x.status === 'ready' && x.sources.join() === 'demo' && x.shown && x.day === '2026-11-09' && x.dayRuns === demoRuns && /isn’t a ZIP file/.test(await page.textContent('#toast')), `a file added to the demo that can’t be read is turned away with a word, and the demo stays as it was (${x.status}, ${x.sources.join()}, ${x.day})`);
   await page.click('#transit-find-btn');
   await page.waitForSelector('#transit-feeds li', { timeout: 20000 }).catch(() => undefined);
   const offer = await page.textContent('#transit-feeds li:nth-child(1) button');

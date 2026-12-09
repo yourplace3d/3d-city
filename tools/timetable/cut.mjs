@@ -18,10 +18,16 @@
 //     first day from their first stop after midnight (a timetable counts 1:10 at night as 25:10
 //     of the day before, so without them the first day would have an empty night). Don't start
 //     on the day a timetable year begins: files have that morning's trips twice (the tool says so).
+//     Trips run by headway (frequencies.txt) are not carried over; the tool says how many that are.
 // A feed of many operators seldom has all of them for all of its days: one operator's trips may
-// start later or stop months before the others'. The tool prints the trips of each operator week
-// by week, and the days for which every operator's are whole; run it once without the two dates,
-// then again with the days it names, so the example never shows a city with a network missing.
+// start later or stop months before the others', and so may one line's (a line that is being
+// rebuilt can have no trips at all for some weeks: lost in its operator's total, so each line is
+// looked at too). The tool prints the trips of each operator week by week, the lines with days on
+// which they have few or no trips, and the days for which every operator's and line's are whole;
+// run it once without the two dates, then again with the days it names, so the example never
+// shows a city with a network or a line missing. The first and the last week count most: the app
+// shows them for every day before and after the days kept (the tool says when one of their days
+// is a thin one, a public holiday for one).
 // Ids are numbered afresh (they are long in operators' files and make up much of the size).
 // The aim: for any square inside the area, the app shows from the result what it shows from the
 // whole file. The rules here are the app's own (cutGtfs in src/data/sources/gtfs.ts, makePattern
@@ -80,6 +86,12 @@ const DAY_S = 86_400;
 const KEEP = HALF + MARGIN_M;
 /** An operator's trips are whole on a day that has this share of its busiest day of that weekday. */
 const WHOLE_SHARE = 0.85;
+/** A line's trips are thin on a day that has under this share of its busiest day of that weekday ... */
+const LINE_THIN_SHARE = 0.5;
+/** ... on weekdays on which it has at least this many (the odd trip of a school bus or a night line comes and goes). */
+const LINE_MIN_TRIPS = 20;
+/** A line thin for this many days on end is in a gap (so is one thin from the first day, or to the last, however short). */
+const LINE_GAP_DAYS = 7;
 /** The shape kept reaches this far (m) before the first stop kept and past the last; the others are tried where the first moves a stop. */
 const SHAPE_PADS_M = [30, 0, 100, 300];
 /** As in src/data/match/transit.ts: how stops are matched to a line. */
@@ -416,9 +428,18 @@ for (const v of services.values()) {
   const eve = DAY0 - 1;
   v.eve = v.add.includes(eve) || (!!v.week && eve >= v.start && eve <= v.end && v.week[weekdayOf(eve)] && !v.remove.includes(eve));
 }
-/** Trips given by a headway (frequencies.txt): not carried over from the evening before, their times are not theirs alone. */
-const byHeadway = new Set();
-await table('frequencies.txt', ['trip_id'], (r) => byHeadway.add(r[0]));
+/**
+ * Trips given by a headway (frequencies.txt), and when each starts for the last time (s, -1 when not known).
+ * They are not carried over from the evening before: their times are not theirs alone. The tool says how many that leaves out.
+ */
+const byHeadway = new Map();
+await table('frequencies.txt', ['trip_id', 'start_time', 'end_time', 'headway_secs'], (r) => {
+  const start = seconds(r[1]);
+  const end = seconds(r[2]);
+  const every = Number(r[3]);
+  const last = start >= 0 && end > start && every > 0 ? start + every * Math.floor((end - 1 - start) / every) : -1;
+  byHeadway.set(r[0], Math.max(byHeadway.get(r[0]) ?? -1, last));
+});
 
 // lines and trips (those that run on a day kept)
 const routes = new Map();
@@ -502,6 +523,8 @@ function alongOf(pattern, shapeId, shape) {
 const kept = [];
 const patterns = new Map();
 const seen = new Set();
+/** Trips run by headway on the evening before that are still under way after midnight: not carried over. */
+let eveByHeadway = 0;
 let rowsRead = 0;
 let cur = '';
 let rows = [];
@@ -553,17 +576,30 @@ const finishTrip = () => {
     if (k1 > k0) cover(k0, k1);
   }
   if (b <= a) return;
+  // a trip run by headway counts its times from its first stop in the file: that one needs a time
+  // (not every stop is a timing point), so such a trip is kept from the last stop before that has one
+  if (byHeadway.has(cur)) while (a > 0 && r[a][3] < 0) a--;
   const arr = r.slice(a, b + 1).map((x) => x[2]);
   const dep = r.slice(a, b + 1).map((x) => x[3]);
   const service = services.get(trip.service);
   // (lead: how long after its first stop the trip is at the first one kept; a trip run by headway counts its times from there)
   if (service.alive) kept.push({ id: cur, trip, pattern, a, b, arr, dep, lead: r[0][3] >= 0 && r[a][3] >= 0 ? r[a][3] - r[0][3] : 0 });
-  if (service.eve && !byHeadway.has(cur)) {
-    // the evening before: what is left of the trip after midnight, as a trip of the first day
-    let j = arr.length;
-    while (j > 0 && arr[j - 1] >= DAY_S) j--;
-    if (arr.length - j >= 2) {
-      kept.push({ id: cur, trip: { ...trip, service: EVE }, pattern, a: a + j, b, arr: arr.slice(j).map((t) => t - DAY_S), dep: dep.slice(j).map((t) => t - DAY_S), eve: true });
+  if (service.eve && byHeadway.has(cur)) {
+    // (the evening before's by headway are left out; counted when the last of them is still in the area after midnight)
+    const last = byHeadway.get(cur);
+    if (last >= 0 && r[0][3] >= 0 && r[b][2] >= 0 && last - r[0][3] + r[b][2] > DAY_S) eveByHeadway++;
+  } else if (service.eve) {
+    // the evening before: what is left of the trip after midnight, as a trip of the first day, from its first
+    // stop timed at midnight or later (stops without a time are passed over: not every stop is a timing point)
+    let j = 0;
+    while (j < arr.length && arr[j] < DAY_S) j++;
+    let end = -1;
+    for (let i = arr.length - 1; i >= j && end < 0; i--) end = arr[i];
+    // (a trip that ends on the stroke of midnight is over: the app shows the evening before's only while they
+    // are in a square after midnight)
+    if (arr.length - j >= 2 && end > DAY_S) {
+      const less = (t) => (t < 0 ? t : t - DAY_S);
+      kept.push({ id: cur, trip: { ...trip, service: EVE }, pattern, a: a + j, b, arr: arr.slice(j).map(less), dep: dep.slice(j).map(less), eve: true });
     }
   }
 };
@@ -589,8 +625,9 @@ say(`stop times read: ${rowsRead}; trips through the area: ${kept.length}`);
 // each trip's stretch of its shape: from its first stop kept to its last, placed as the app places them on the whole shape
 const shapeOut = new Map();
 const stretchMemo = new Map();
-/** Trips whose stops the app would place elsewhere on the stretch than on the whole shape, whatever the stretch. */
+/** Trips whose stops the app would place elsewhere on the stretch than on the whole shape, whatever the stretch; and their lines. */
 let moved = 0;
+const movedLines = new Set();
 /** The shape's points i0 to i1 that hold the stretch `from` to `to` (m along it). */
 function pointsFor(shape, from, to) {
   const n = shape.cum.length;
@@ -611,22 +648,33 @@ function stretchFor(k) {
   const mine = stopsXY(k.pattern.stops.slice(k.a, k.b + 1));
   // the app will place the stops kept on the stretch alone: check that they land where they do on the whole shape
   let pick = null;
-  for (const pad of SHAPE_PADS_M) {
-    // (and for as far as the line runs in the area before the first stop or past the last, a turning loop or a
-    // siding: the app looks at that too, to tell whether a line comes near a square and when a trip is in it)
-    const [i0, i1] = pointsFor(shape, Math.min(along[k.a] - pad, shape.span[0]), Math.max(along[k.b] + pad, shape.span[1]));
-    if (i1 <= i0) continue;
-    pick ??= [i0, i1];
-    const pts = shape.pts.subarray(i0 * 2, i1 * 2 + 2);
-    const cum = shape.cum.subarray(i0, i1 + 1).map((c) => c - shape.cum[i0]);
-    const d = projectStops(pts, cum, mine);
-    let same = true;
-    for (let i = 0; i < d.length && same; i++) same = Math.abs(d[i] + shape.cum[i0] - along[k.a + i]) < 0.5;
-    if (same) {
-      pick = [i0, i1];
-      break;
+  let same = false;
+  // (first for as far as the line runs in the area before the first stop or past the last, a turning loop or a
+  // siding: the app looks at that too, to tell whether a line comes near a square and when a trip is in it.
+  // Where that moves a stop, on a line that passes a place twice, then from the first stop to the last alone)
+  for (const whole of [true, false]) {
+    for (const pad of SHAPE_PADS_M) {
+      const from = along[k.a] - pad;
+      const to = along[k.b] + pad;
+      const [i0, i1] = whole ? pointsFor(shape, Math.min(from, shape.span[0]), Math.max(to, shape.span[1])) : pointsFor(shape, from, to);
+      if (i1 <= i0) continue;
+      pick ??= [i0, i1];
+      const pts = shape.pts.subarray(i0 * 2, i1 * 2 + 2);
+      const cum = shape.cum.subarray(i0, i1 + 1).map((c) => c - shape.cum[i0]);
+      const d = projectStops(pts, cum, mine);
+      same = true;
+      for (let i = 0; i < d.length && same; i++) same = Math.abs(d[i] + shape.cum[i0] - along[k.a + i]) < 0.5;
+      if (same) {
+        pick = [i0, i1];
+        break;
+      }
     }
-    if (pad === SHAPE_PADS_M.at(-1)) moved++;
+    if (same) break;
+  }
+  if (pick && !same) {
+    moved++;
+    const r = routes.get(k.trip.route);
+    movedLines.add(r.short || r.long || '?');
   }
   if (!pick) id = '';
   else {
@@ -744,6 +792,78 @@ for (const row of perOperator.values()) {
   wholeUntil = Math.min(wholeUntil, b);
 }
 
+// each line's trips on each day, in the same way: a line without its trips is lost in its operator's total
+/** The lines with thin days: their name, kind (route_type), the most trips they have on a day, and those days. */
+const thinLines = [];
+/** Those thin on a day of the first or the last week kept, and those days. */
+const thinAtEnds = [];
+/** Of the days whole for every operator, those on which a line is in a gap. */
+const gap = new Uint8Array(N_DAYS);
+{
+  const count = new Map();
+  for (const k of kept) {
+    if (k.eve) continue;
+    const r = routes.get(k.trip.route);
+    const key = `${r.short || r.long || '?'}\u0000${r.type}\u0000${k.trip.service}`;
+    count.set(key, (count.get(key) ?? 0) + 1);
+  }
+  const perLine = new Map();
+  for (const [key, n] of count) {
+    const [name, type, service] = key.split('\u0000');
+    const line = `${name}\u0000${type}`;
+    let row = perLine.get(line);
+    if (!row) perLine.set(line, (row = new Int32Array(N_DAYS)));
+    const on = services.get(service).on;
+    for (let i = 0; i < N_DAYS; i++) if (on[i]) row[i] += n;
+  }
+  for (const [line, row] of perLine) {
+    const peak = new Array(7).fill(0);
+    row.forEach((n, i) => {
+      const w = weekdayOf(DAY0 + i);
+      if (n > peak[w]) peak[w] = n;
+    });
+    const thin = (i) => peak[weekdayOf(DAY0 + i)] >= LINE_MIN_TRIPS && row[i] < LINE_THIN_SHARE * peak[weekdayOf(DAY0 + i)];
+    const days = [];
+    for (let i = firstDay; i <= lastDay; i++) if (thin(i)) days.push(i);
+    if (!days.length) continue;
+    const [name, type] = line.split('\u0000');
+    thinLines.push({ name, type, days, peak: Math.max(...peak) });
+    const ends = days.filter((i) => i < firstDay + 7 || i > lastDay - 7);
+    if (ends.length) thinAtEnds.push({ name, days: ends });
+    // which of them narrow the days to keep. Not a line thin on most of the days whole for every operator: it
+    // ended with the old timetable year, or runs in summer. And not a few days in between: a public holiday,
+    // works at a weekend, a line that has more trips on some days of the week in some months. Those are only named.
+    const inWhole = days.filter((i) => i >= wholeFrom && i <= wholeUntil);
+    if (!inWhole.length || inWhole.length * 2 > wholeUntil - wholeFrom + 1) continue;
+    for (let i = 0; i < inWhole.length; i++) {
+      let j = i;
+      while (j + 1 < inWhole.length && inWhole[j + 1] === inWhole[j] + 1) j++;
+      if (j - i + 1 >= LINE_GAP_DAYS || inWhole[i] === wholeFrom || inWhole[j] === wholeUntil) for (let k = i; k <= j; k++) gap[inWhole[k]] = 1;
+      i = j;
+    }
+  }
+  thinLines.sort((p, q) => q.days.length - p.days.length || q.peak - p.peak);
+  // the days to keep: the longest run of those whole for every operator on which no line is in a gap
+  let best = [0, -1];
+  for (let i = wholeFrom; i <= wholeUntil; i++) {
+    if (gap[i]) continue;
+    let j = i;
+    while (j + 1 <= wholeUntil && !gap[j + 1]) j++;
+    if (j - i > best[1] - best[0]) best = [i, j];
+    i = j;
+  }
+  [wholeFrom, wholeUntil] = best;
+}
+/** The days of the first and the last week kept that have under `WHOLE_SHARE` of that weekday's most trips (a public holiday?). */
+const thinEnds = [];
+if (lastDay - firstDay >= 14) {
+  const total = new Int32Array(N_DAYS);
+  for (const row of perOperator.values()) row.forEach((n, i) => (total[i] += n));
+  const peak = new Array(7).fill(0);
+  total.forEach((n, i) => (peak[weekdayOf(DAY0 + i)] = Math.max(peak[weekdayOf(DAY0 + i)], n)));
+  for (let i = firstDay; i <= lastDay; i++) if ((i < firstDay + 7 || i > lastDay - 7) && total[i] < WHOLE_SHARE * peak[weekdayOf(DAY0 + i)]) thinEnds.push(i);
+}
+
 const freqLines = ['trip_id,start_time,end_time,headway_secs'];
 await table('frequencies.txt', ['trip_id', 'start_time', 'end_time', 'headway_secs'], (r) => {
   const id = tripIds.get(r[0]);
@@ -832,23 +952,55 @@ const operators = [...perOperator.keys()];
 const column = (v) => String(v).slice(0, 16).padStart(17);
 const table7 = [`trips a day by operator, every Tuesday:\n${'day'.padEnd(10)}${operators.map((a) => column(agencyName.get(a) || a || '?')).join('')}`];
 for (let i = 0; i < N_DAYS; i++) if (weekdayOf(DAY0 + i) === 1 || N_DAYS < 15) table7.push(`${day(i)}${operators.map((a) => column(perOperator.get(a)[i])).join('')}`);
+/** Days as text: runs of them as "first to last" (the first few, when there are many). */
+const dayRuns = (days, most = 6) => {
+  const out = [];
+  for (let i = 0; i < days.length; i++) {
+    let j = i;
+    while (j + 1 < days.length && days[j + 1] === days[j] + 1) j++;
+    out.push(j > i ? `${day(days[i])} to ${day(days[j])}` : day(days[i]));
+    i = j;
+  }
+  return out.length > most ? `${out.slice(0, most).join(', ')} and ${out.length - most} more times` : out.join(', ');
+};
+const SHOWN = 40;
+const thinText = thinLines.length
+  ? [
+      `Check: ${thinLines.length} lines have days with none or under half of the trips of their busiest such weekday (name, route type, most trips a day, the days):`,
+      ...thinLines.slice(0, SHOWN).map((l) => `  ${l.name} (${l.type}), ${l.peak}: ${dayRuns(l.days)} (${l.days.length} days)`),
+      ...(thinLines.length > SHOWN ? [`  and ${thinLines.length - SHOWN} more with fewer such days`] : []),
+      'A line that is being rebuilt or not yet in the file for some weeks, a night bus that runs on weekdays only, a weekday line on a public holiday: tell them apart by the days.',
+    ]
+  : [];
+const narrowed = wholeFrom > firstDay || wholeUntil < lastDay;
+// (after a thin day the next one's night is thin too: its trips after midnight are the evening before's)
+const fromText = wholeFrom > firstDay && wholeFrom < wholeUntil ? `${day(wholeFrom + 1)} (a day later than the first whole one, so that its night has a whole evening before)` : day(wholeFrom);
 const whole =
   wholeFrom > wholeUntil
-    ? 'Check: there is no day on which every operator has its trips whole (see the table).'
-    : wholeFrom > firstDay || wholeUntil < lastDay
-      ? `Check: every operator's trips are whole only from ${day(wholeFrom)} to ${day(wholeUntil)}; outside those days an operator's are missing or thin (see the table). Cut again with --from ${day(wholeFrom)} --until ${day(wholeUntil)}.`
-      : 'Every operator has its trips on all of these days.';
+    ? 'Check: there is no day on which every operator and line has its trips whole (see the table and the lines).'
+    : narrowed
+      ? `Check: every operator's and line's trips are whole only from ${day(wholeFrom)} to ${day(wholeUntil)}; outside those days one's are missing or thin (see the table and the lines). Cut again with --from ${fromText} --until ${day(wholeUntil)}.`
+      : 'Every operator has its trips on all of these days, and no line is without its own for a week on end.';
+// the first and the last week stand for every day before and after those kept
+const atEnds = [
+  ...(thinEnds.length ? [`${dayRuns(thinEnds)} ${thinEnds.length > 1 ? 'have' : 'has'} fewer trips than that weekday has otherwise (a public holiday?)`] : []),
+  ...thinAtEnds.slice(0, 12).map((l) => `${l.name} is thin on ${dayRuns(l.days, 3)}`),
+];
+const endsText = !narrowed && wholeFrom <= wholeUntil && atEnds.length ? [`Check: the app shows the first and the last week for every day before and after these. In them, ${atEnds.join('; ')}. Start after such a day or end before it.`] : [];
 console.log(
   [
     table7.join('\n'),
     '',
     `${OUT}: ${(out.length / 1e6).toFixed(2)} MB`,
     `area: ${(HALF * 2) / 1000} × ${(HALF * 2) / 1000} km around ${LAT}, ${LON}`,
-    `trips: ${kept.length} of ${tripsInFeed}; lines: ${routeId.size}; stops: ${stopId.size}; shapes: ${shapeOut.size} (${shapePoints} points)`,
+    `trips: ${kept.length - carried} of ${tripsInFeed}; lines: ${routeId.size}; stops: ${stopId.size}; shapes: ${shapeOut.size} (${shapePoints} points)`,
     `days: ${day(firstDay)} to ${day(lastDay)}`,
-    ...(carried ? [`of the trips, ${carried} are the evening before's that run on past midnight, kept as the first day's from their first stop after midnight`] : []),
+    ...(carried ? [`and ${carried} more trips: the evening before's that run on past midnight, kept as the first day's from their first stop after midnight`] : []),
     ...(twice ? [`Check: ${twice} of those are the first day's own trips as well (the same line, stops and times): the timetable changes that night and has them twice. Cut again from a day later.`] : []),
+    ...(eveByHeadway ? [`Check: ${eveByHeadway} trips run by headway (frequencies.txt) on the evening before are still under way after midnight; those are not carried over, so the first day's night lacks them.`] : []),
+    ...thinText,
     whole,
-    ...(moved ? [`Check: ${moved} stretches of line place a stop elsewhere than the whole line does; vehicles on them may be a little off.`] : []),
+    ...endsText,
+    ...(moved ? [`Check: ${moved} stretches of line (${[...movedLines].slice(0, 12).join(', ')}) place a stop elsewhere than the whole line does; vehicles on them may be off, or leave the line's course.`] : []),
   ].join('\n'),
 );

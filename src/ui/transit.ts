@@ -98,6 +98,8 @@ export class TransitController {
   private status: Status = 'empty';
   private problem = '';
   private sources: Source[] = [];
+  /** The example and the day it showed, while a timetable added to it is read in its place: back if that one can't be read. */
+  private displaced: { src: Source; day: number } | null = null;
   /** goes up whenever the timetables shown change */
   private version = 0;
   /** what the panel says while a timetable downloads, instead of the reading progress */
@@ -210,6 +212,9 @@ export class TransitController {
     // the example makes way for a timetable of the place: with both, central Berlin's trips would count twice
     const others = opts.add ? this.sources.filter((s) => !s.demo) : [];
     const add = others.length > 0;
+    // (set aside until the one added has been read: if it can't be, the example stays)
+    const demo = opts.add && !src.demo ? this.sources.find((s) => s.demo) : undefined;
+    this.displaced = demo ? { src: demo, day: this.dayNo } : null;
     this.sources = [...others, src];
     this.version++;
     // a file of one's own, with nothing else shown, may be for somewhere else: go where it runs
@@ -346,6 +351,7 @@ export class TransitController {
   remove(): void {
     this.abort?.abort();
     this.abort = null;
+    this.displaced = null;
     this.sources = [];
     this.version++;
     this.downloading = '';
@@ -530,6 +536,7 @@ export class TransitController {
           return;
         }
         if (this.host.model() !== square.model) return;
+        this.displaced = null;
         this.timetable = tt;
         this.key = square.key;
         // the example outside its area: the few trains its file has there are not the place's timetable
@@ -563,6 +570,19 @@ export class TransitController {
           // one of several can't be read: it goes, the others are shown
           this.host.say(t.transitProblems[kind] ?? t.transitProblems.unreadable, 6000);
           this.removeSource(k);
+        } else if (this.displaced) {
+          // the one added to the example can't be read: the example it took the place of is shown again
+          this.host.say(t.transitProblems[kind] ?? t.transitProblems.unreadable, 6000);
+          this.sources = [this.displaced.src];
+          this.dayNo = this.displaced.day;
+          this.displaced = null;
+          this.version++;
+          this.timetable = null;
+          this.key = '';
+          this.picked = null;
+          this.detach();
+          this.renderFeeds();
+          this.refresh();
         } else this.fail(kind);
       },
     );
@@ -570,6 +590,7 @@ export class TransitController {
 
   private fail(kind: string): void {
     // a file that can't be read is let go: a new place won't try it again
+    this.displaced = null;
     this.sources = [];
     this.version++;
     this.downloading = '';
