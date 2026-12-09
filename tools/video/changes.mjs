@@ -208,7 +208,12 @@ async function openShare(page, scene) {
   await page.waitForFunction(() => document.getElementById('share-dialog').open && !document.getElementById('clip-row').hidden, null, { timeout: 30000 });
   await page.fill('#image-title', scene.clipTitle);
   await page.fill('#image-subtitle', scene.clipSub);
-  await page.evaluate(() => document.activeElement?.blur());
+  // the link field shows the local server the video is made on: show the live site's link instead
+  await page.evaluate((site) => {
+    const url = document.getElementById('share-url');
+    url.value = `https://${site}/${new URL(url.value).hash}`;
+    document.activeElement?.blur();
+  }, SITE);
 }
 
 /** The app's own clip of the scene's place, made once: its frames from 3.5 s on, as JPEGs in clip-frames/. */
