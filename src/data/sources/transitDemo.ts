@@ -2,8 +2,9 @@
  * The timetable example we host (`public/timetables/`): central Berlin, cut from the timetable
  * of the Verkehrsverbund Berlin-Brandenburg by `tools/timetable/cut.mjs`. A whole city's file is
  * too big for one tap, so the example holds only what runs in a box around its centre, and the
- * panel says so where a square reaches beyond it. It holds days on which every operator's and
- * every line's trips are in VBB's file (`public/timetables/README.txt` has them, and how to remake it).
+ * panel says so where a square reaches beyond it. It holds days on which every operator and every
+ * line that VBB's file has in those weeks has its trips; the U1 is not among them
+ * (`public/timetables/README.txt` has the days, why, and how to remake it).
  */
 
 import type { LngLat } from '../../geo/projection';

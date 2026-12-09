@@ -68,6 +68,16 @@ function dayNo(s) {
 }
 const dayText = (n) => new Date(n * 86_400_000).toISOString().slice(0, 10).replaceAll('-', '');
 const weekdayOf = (n) => (new Date(n * 86_400_000).getUTCDay() + 6) % 7;
+/** The app's kinds of line (modeOf in src/data/sources/gtfs.ts): there a line is its kind and its name, whatever its route type. */
+function modeOf(type, name = '') {
+  if (type === 0 || type === 5 || (type >= 900 && type < 1000)) return 'tram';
+  if (type === 1 || (type >= 400 && type <= 404)) return 'subway';
+  if (type === 109) return 'suburban';
+  if (type === 2 || (type >= 100 && type < 200) || type === 12 || type === 405) return /^S ?\d/.test(name.trim()) ? 'suburban' : 'rail';
+  if (type === 3 || type === 11 || (type >= 200 && type < 300) || (type >= 700 && type < 900)) return 'bus';
+  if (type === 4 || (type >= 1000 && type < 1100) || (type >= 1200 && type < 1300)) return 'ferry';
+  return 'other';
+}
 
 const LAT = flag('lat', NaN);
 const LON = flag('lon', NaN);
@@ -86,12 +96,17 @@ const DAY_S = 86_400;
 const KEEP = HALF + MARGIN_M;
 /** An operator's trips are whole on a day that has this share of its busiest day of that weekday. */
 const WHOLE_SHARE = 0.85;
-/** A line's trips are thin on a day that has under this share of its busiest day of that weekday ... */
+/** A line's trips are thin on a day that has under this share of what it usually has on that day of the week ... */
 const LINE_THIN_SHARE = 0.5;
-/** ... on weekdays on which it has at least this many (the odd trip of a school bus or a night line comes and goes). */
+/** ... on the days of the week on which it usually has at least this many (the odd trip of a school bus or a night line comes and goes). */
 const LINE_MIN_TRIPS = 20;
-/** A line thin for this many days on end is in a gap (so is one thin from the first day, or to the last, however short). */
-const LINE_GAP_DAYS = 7;
+/**
+ * A line thin on a week's worth of its days in a row is in a gap: seven for one that runs every day, five for one of
+ * Monday to Friday, and never fewer than this many (a bus that stands in for a train every other weekend is not gone
+ * in between, and one Saturday without a Saturday line is a public holiday). So is one thin on its first days, or on
+ * its last, however few.
+ */
+const LINE_GAP_MIN = 5;
 /** The shape kept reaches this far (m) before the first stop kept and past the last; the others are tried where the first moves a stop. */
 const SHAPE_PADS_M = [30, 0, 100, 300];
 /** As in src/data/match/transit.ts: how stops are matched to a line. */
@@ -792,63 +807,105 @@ for (const row of perOperator.values()) {
   wholeUntil = Math.min(wholeUntil, b);
 }
 
-// each line's trips on each day, in the same way: a line without its trips is lost in its operator's total
-/** The lines with thin days: their name, kind (route_type), the most trips they have on a day, and those days. */
+// each line's trips on each day, in the same way: a line without its trips is lost in its operator's total.
+// A line is what the app shows as one, its kind and its name: a bus line can be two routes of two route types
+/** The lines with thin days: their name, kind, what they usually have on their busiest day of the week, and those days. */
 const thinLines = [];
 /** Those thin on a day of the first or the last week kept, and those days. */
 const thinAtEnds = [];
+/** The lines with trips in fewer than half of the weeks whole for every operator, which are not looked at: name, kind, days with trips, the most on one. */
+const seldom = [];
 /** Of the days whole for every operator, those on which a line is in a gap. */
 const gap = new Uint8Array(N_DAYS);
-{
+if (wholeFrom <= wholeUntil) {
   const count = new Map();
   for (const k of kept) {
     if (k.eve) continue;
     const r = routes.get(k.trip.route);
-    const key = `${r.short || r.long || '?'}\u0000${r.type}\u0000${k.trip.service}`;
+    const key = `${r.short || r.long || '?'}\u0000${modeOf(Number(r.type), r.short)}\u0000${k.trip.service}`;
     count.set(key, (count.get(key) ?? 0) + 1);
   }
   const perLine = new Map();
   for (const [key, n] of count) {
-    const [name, type, service] = key.split('\u0000');
-    const line = `${name}\u0000${type}`;
+    const [name, kind, service] = key.split('\u0000');
+    const line = `${name}\u0000${kind}`;
     let row = perLine.get(line);
     if (!row) perLine.set(line, (row = new Int32Array(N_DAYS)));
     const on = services.get(service).on;
     for (let i = 0; i < N_DAYS; i++) if (on[i]) row[i] += n;
   }
+  const W0 = wholeFrom;
+  const W1 = wholeUntil;
   for (const [line, row] of perLine) {
-    const peak = new Array(7).fill(0);
-    row.forEach((n, i) => {
-      const w = weekdayOf(DAY0 + i);
-      if (n > peak[w]) peak[w] = n;
-    });
-    const thin = (i) => peak[weekdayOf(DAY0 + i)] >= LINE_MIN_TRIPS && row[i] < LINE_THIN_SHARE * peak[weekdayOf(DAY0 + i)];
+    const [name, kind] = line.split('\u0000');
+    // the weeks (seven days each, from the first day whole for every operator) in which the line has trips at all
+    const weeks = Math.ceil((W1 - W0 + 1) / 7);
+    const runs = new Uint8Array(weeks);
+    for (let i = W0; i <= W1; i++) if (row[i]) runs[Math.floor((i - W0) / 7)] = 1;
+    if (runs.reduce((p, q) => p + q, 0) * 2 < weeks) {
+      // in fewer than half of them: it ended with the old timetable year, begins later, runs in summer, or stands
+      // in for a train for some days. Which of its days are the odd ones can't be told: it is only named
+      let days = 0;
+      let most = 0;
+      for (let i = firstDay; i <= lastDay; i++) {
+        if (row[i]) days++;
+        most = Math.max(most, row[i]);
+      }
+      if (most >= LINE_MIN_TRIPS) seldom.push({ name, kind, days, most });
+      continue;
+    }
+    // what it usually has on each day of the week: the middle one of that day's in those weeks (of two in the middle
+    // the higher). Not the most: one Monday with extra trips would make every other Monday thin
+    const byWeekday = Array.from({ length: 7 }, () => []);
+    for (let i = W0; i <= W1; i++) if (runs[Math.floor((i - W0) / 7)]) byWeekday[weekdayOf(DAY0 + i)].push(row[i]);
+    const usual = byWeekday.map((v) => (v.length ? v.sort((p, q) => p - q)[v.length >> 1] : 0));
+    const runsOn = usual.map((n) => n >= LINE_MIN_TRIPS);
+    const weekly = runsOn.filter(Boolean).length;
+    if (!weekly) continue;
+    const thin = (i) => runsOn[weekdayOf(DAY0 + i)] && row[i] < LINE_THIN_SHARE * usual[weekdayOf(DAY0 + i)];
     const days = [];
     for (let i = firstDay; i <= lastDay; i++) if (thin(i)) days.push(i);
     if (!days.length) continue;
-    const [name, type] = line.split('\u0000');
-    thinLines.push({ name, type, days, peak: Math.max(...peak) });
+    thinLines.push({ name, kind, days, usual: Math.max(...usual) });
     const ends = days.filter((i) => i < firstDay + 7 || i > lastDay - 7);
     if (ends.length) thinAtEnds.push({ name, days: ends });
-    // which of them narrow the days to keep. Not a line thin on most of the days whole for every operator: it
-    // ended with the old timetable year, or runs in summer. And not a few days in between: a public holiday,
-    // works at a weekend, a line that has more trips on some days of the week in some months. Those are only named.
-    const inWhole = days.filter((i) => i >= wholeFrom && i <= wholeUntil);
-    if (!inWhole.length || inWhole.length * 2 > wholeUntil - wholeFrom + 1) continue;
-    for (let i = 0; i < inWhole.length; i++) {
-      let j = i;
-      while (j + 1 < inWhole.length && inWhole[j + 1] === inWhole[j] + 1) j++;
-      if (j - i + 1 >= LINE_GAP_DAYS || inWhole[i] === wholeFrom || inWhole[j] === wholeUntil) for (let k = i; k <= j; k++) gap[inWhole[k]] = 1;
-      i = j;
+    // which of them narrow the days to keep: a week's worth of the line's days in a row (the days of the week it
+    // doesn't run on are passed over, so a line of Monday to Friday is gone for a week when five of its days are),
+    // and its first days or its last, however few. Not a day or two in between: a public holiday, works at a
+    // weekend. Those are only named.
+    let first = -1; // the run of thin days being read: its first day, its last, how many ...
+    let last = -1;
+    let n = 0;
+    let lead = false; // ... and whether it began before any day with the line's trips
+    let seen = false;
+    const end = (toEnd) => {
+      if (n && (n >= Math.max(weekly, LINE_GAP_MIN) || lead || toEnd)) for (let k = lead ? W0 : first; k <= (toEnd ? W1 : last); k++) gap[k] = 1;
+      n = 0;
+    };
+    for (let i = W0; i <= W1; i++) {
+      if (!runsOn[weekdayOf(DAY0 + i)]) continue;
+      if (thin(i)) {
+        if (!n) {
+          first = i;
+          lead = !seen;
+        }
+        last = i;
+        n++;
+      } else {
+        end(false);
+        seen = true;
+      }
     }
+    end(true);
   }
-  thinLines.sort((p, q) => q.days.length - p.days.length || q.peak - p.peak);
+  thinLines.sort((p, q) => q.days.length - p.days.length || q.usual - p.usual);
+  seldom.sort((p, q) => q.most - p.most);
   // the days to keep: the longest run of those whole for every operator on which no line is in a gap
   let best = [0, -1];
-  for (let i = wholeFrom; i <= wholeUntil; i++) {
+  for (let i = W0; i <= W1; i++) {
     if (gap[i]) continue;
     let j = i;
-    while (j + 1 <= wholeUntil && !gap[j + 1]) j++;
+    while (j + 1 <= W1 && !gap[j + 1]) j++;
     if (j - i > best[1] - best[0]) best = [i, j];
     i = j;
   }
@@ -966,10 +1023,19 @@ const dayRuns = (days, most = 6) => {
 const SHOWN = 40;
 const thinText = thinLines.length
   ? [
-      `Check: ${thinLines.length} lines have days with none or under half of the trips of their busiest such weekday (name, route type, most trips a day, the days):`,
-      ...thinLines.slice(0, SHOWN).map((l) => `  ${l.name} (${l.type}), ${l.peak}: ${dayRuns(l.days)} (${l.days.length} days)`),
+      `Check: ${thinLines.length} lines have days with none or under half of the trips they usually have on that day of the week (name, kind, usual trips on their busiest day of the week, the days):`,
+      ...thinLines.slice(0, SHOWN).map((l) => `  ${l.name} (${l.kind}), ${l.usual}: ${dayRuns(l.days)} (${l.days.length} days)`),
       ...(thinLines.length > SHOWN ? [`  and ${thinLines.length - SHOWN} more with fewer such days`] : []),
       'A line that is being rebuilt or not yet in the file for some weeks, a night bus that runs on weekdays only, a weekday line on a public holiday: tell them apart by the days.',
+    ]
+  : [];
+const SELDOM = 12;
+const seldomText = seldom.length
+  ? [
+      `Not looked at: ${seldom.length} lines with trips in fewer than half of the weeks whole for every operator (ended, not yet begun, or standing in for another; name, kind, days with trips): ${seldom
+        .slice(0, SELDOM)
+        .map((l) => `${l.name} (${l.kind}, ${l.days})`)
+        .join(', ')}${seldom.length > SELDOM ? ` and ${seldom.length - SELDOM} more` : ''}`,
     ]
   : [];
 const narrowed = wholeFrom > firstDay || wholeUntil < lastDay;
@@ -999,6 +1065,7 @@ console.log(
     ...(twice ? [`Check: ${twice} of those are the first day's own trips as well (the same line, stops and times): the timetable changes that night and has them twice. Cut again from a day later.`] : []),
     ...(eveByHeadway ? [`Check: ${eveByHeadway} trips run by headway (frequencies.txt) on the evening before are still under way after midnight; those are not carried over, so the first day's night lacks them.`] : []),
     ...thinText,
+    ...seldomText,
     whole,
     ...endsText,
     ...(moved ? [`Check: ${moved} stretches of line (${[...movedLines].slice(0, 12).join(', ')}) place a stop elsewhere than the whole line does; vehicles on them may be off, or leave the line's course.`] : []),

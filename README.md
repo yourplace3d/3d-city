@@ -202,8 +202,9 @@ Design notes:
 - Central Berlin's timetable (the public transport demo, `public/timetables/`): VBB Verkehrsverbund
   Berlin-Brandenburg GmbH, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut down by
   `tools/timetable/cut.mjs` to what runs in 7 × 7 km around Alexanderplatz and to the files and columns
-  the app reads, for 12 January to 6 March 2027: days on which VBB's file has every operator's and
-  every line's trips whole (the U3 is missing before them, the S15 after). On other days the app shows
+  the app reads, for 12 January to 6 March 2027: days on which every operator and every line that VBB's
+  file has in those weeks has its trips (the U3 is missing before them, the S15 after; the U1 is not in
+  VBB's file until May 2027, so the example has none). On other days the app shows
   the nearest one with the same weekday. Remake it by early March 2027; the README there says how. A timetable of
   your own is credited with the operators named in it.
 - Homes and Income sources, each credited in the panel and on images: Zensus 2022, Statistische Ämter

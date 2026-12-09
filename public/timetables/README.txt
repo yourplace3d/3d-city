@@ -35,6 +35,9 @@ berlin-2027-01.zip
   1. Find the days. This prints each operator's trips week by week, the lines that have days
      with few or no trips, and the days on which every operator's and line's are whole:
        node tools/timetable/cut.mjs GTFS.zip out.zip --lat 52.5219 --lon 13.4132 --half 3500
+     It also names the lines it does not look at, because they have trips in fewer than half
+     of those weeks (the U1 was one, and buses that stand in for a train): those are yours to
+     judge.
   2. Cut it for those days, under a NEW file name: berlin-, the year and the month of the first
      day (berlin-2027-03.zip). A browser that has the old file keeps it under the old name, so
      a remade file with the same name would never reach the people who tried the example before.

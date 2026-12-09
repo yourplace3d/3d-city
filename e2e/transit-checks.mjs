@@ -218,6 +218,18 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   const pastNote = await page.textContent('#transit-status');
   expect(x.status === 'outside' && x.runs > 0 && /None of this timetable’s lines.+covers central Berlin only/.test(pastNote) && (await page.isVisible('#transit-go')), `outside the demo’s area nothing is shown, though its file has a bus there: the panel says why and offers the way back (“${pastNote}”)`);
   expect((await page.locator('#transit-lines .chip').count()) === 0 && (await page.locator('#transit-modes li').count()) === 0, 'and the lines of the square before are gone from the panel');
+  // (a file added here that can't be read leaves the place alone: the demo comes back, and does not take the map to Berlin)
+  if (await page.isVisible('#transit-another')) {
+    const [stray] = await Promise.all([page.waitForEvent('filechooser'), page.click('#transit-another')]);
+    await stray.setFiles({ name: 'photos.zip', mimeType: 'application/zip', buffer: Buffer.from('not a zip at all') });
+    await page.waitForFunction(() => /isn’t a ZIP file/.test(document.querySelector('#toast')?.textContent ?? '') && window.__yourPlace.transit()?.status === 'outside', null, { timeout: 30000 }).catch(() => undefined);
+    await page.waitForTimeout(1500);
+  }
+  x = await transit();
+  const stayed = await page.evaluate((d) => Math.abs((window.__yourPlace.state().center?.lon ?? 0) - d.lon) < 0.001 && Math.abs((window.__yourPlace.state().center?.lat ?? 0) - d.lat) < 0.001, DEMO_PAST);
+  expect(x.status === 'outside' && x.sources.join() === 'demo' && stayed && /isn’t a ZIP file/.test((await page.textContent('#toast')) ?? ''), `a file added there that can’t be read is turned away, and the place stays where it was (${x.status}, ${x.sources.join()}, stayed ${stayed})`);
+  // (the toast keeps its words when it hides: the same words are waited for again below)
+  await page.evaluate(() => document.querySelector('#toast')?.replaceChildren());
 
   // ---- the demo makes way for a timetable of the place: with both, its trips would count twice
   await page.click('#transit-go');
@@ -230,6 +242,19 @@ export async function transitChecks({ browser, base, routeAll, expect, watchCons
   await page.waitForFunction(() => /isn’t a ZIP file/.test(document.querySelector('#toast')?.textContent ?? '') && window.__yourPlace.transit()?.status === 'ready', null, { timeout: 30000 }).catch(() => undefined);
   x = await transit();
   expect(x.status === 'ready' && x.sources.join() === 'demo' && x.shown && x.day === '2026-11-09' && x.dayRuns === demoRuns && /isn’t a ZIP file/.test(await page.textContent('#toast')), `a file added to the demo that can’t be read is turned away with a word, and the demo stays as it was (${x.status}, ${x.sources.join()}, ${x.day})`);
+  // (nor do two dropped one after the other, the second while the first is still being read)
+  await page.evaluate(() => {
+    document.querySelector('#toast')?.replaceChildren();
+    for (const name of ['one.zip', 'two.zip']) {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['not a zip at all'], name, { type: 'application/zip' }));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }
+  });
+  await page.waitForFunction(() => /isn’t a ZIP file/.test(document.querySelector('#toast')?.textContent ?? '') && ['ready', 'error'].includes(window.__yourPlace.transit()?.status), null, { timeout: 30000 }).catch(() => undefined);
+  await page.waitForTimeout(1500);
+  x = await transit();
+  expect(x.status === 'ready' && x.sources.join() === 'demo' && x.day === '2026-11-09' && x.dayRuns === demoRuns, `nor do two dropped one after the other, the second while the first is still being read (${x.status}, ${x.sources.join()}, ${x.day}, ${x.dayRuns} trips)`);
   await page.click('#transit-find-btn');
   await page.waitForSelector('#transit-feeds li', { timeout: 20000 }).catch(() => undefined);
   const offer = await page.textContent('#transit-feeds li:nth-child(1) button');

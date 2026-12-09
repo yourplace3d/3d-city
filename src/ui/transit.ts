@@ -212,9 +212,11 @@ export class TransitController {
     // the example makes way for a timetable of the place: with both, central Berlin's trips would count twice
     const others = opts.add ? this.sources.filter((s) => !s.demo) : [];
     const add = others.length > 0;
-    // (set aside until the one added has been read: if it can't be, the example stays)
+    // (set aside until one added has been read: if none can be, the example stays. A second one dropped while
+    // the first is still being read finds the example gone already, and must not forget it)
     const demo = opts.add && !src.demo ? this.sources.find((s) => s.demo) : undefined;
-    this.displaced = demo ? { src: demo, day: this.dayNo } : null;
+    if (demo) this.displaced = { src: demo, day: this.dayNo };
+    else if (!opts.add || src.demo) this.displaced = null;
     this.sources = [...others, src];
     this.version++;
     // a file of one's own, with nothing else shown, may be for somewhere else: go where it runs
@@ -576,6 +578,8 @@ export class TransitController {
           this.sources = [this.displaced.src];
           this.dayNo = this.displaced.day;
           this.displaced = null;
+          // (the file that failed might have been for somewhere else; the example is for where it was shown)
+          this.fresh = false;
           this.version++;
           this.timetable = null;
           this.key = '';
