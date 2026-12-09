@@ -650,7 +650,8 @@ export class AreaController {
     const share = shareBelow(s.value, this.values);
     const parts = [`${t.areaAtPin}: ${this.format(s.value)}`];
     if (s.name) parts[0] += ` (${s.name})`;
-    if (this.values.length > 4 && Number.isFinite(share)) parts.push(t.areaHigherThan(`${Math.round(share * 100)} %`));
+    // "higher than in 0 %" says nothing: the lowest (a square nobody lives in, say) gets no comparison
+    if (this.values.length > 4 && Number.isFinite(share) && Math.round(share * 100) >= 1) parts.push(t.areaHigherThan(`${Math.round(share * 100)} %`));
     if (s.uncertain) parts.push(t.areaUncertain);
     if (this.areas?.geometry === 'points') parts.push(t.areaPointsCount(num(s.count)));
     p.textContent = parts.join(' · ');
