@@ -1,9 +1,10 @@
 /**
- * The Homes and Income layers of Your Place · Data: the buildings coloured by what homes cost, or
- * what people earn, in the area they stand in. People bring the data themselves, as with
- * timetables: the panel lists the open sources we know for the place (some load in one tap, the
- * others link to their download), and any GeoJSON or CSV with values per area works too. The file
- * is read in the browser, in a worker, and never uploaded; share links don't carry it.
+ * The Homes, Income and People layers of Your Place · Data: the buildings coloured by what homes
+ * cost, what people earn, or how many people live in the area they stand in. People bring the data
+ * themselves, as with timetables: the panel lists the open sources we know for the place (some load
+ * in one tap, the others link to their download), and any GeoJSON or CSV with values per area works
+ * too. A file is read in the browser, in a worker, and never uploaded; share links don't carry it.
+ * People per square loads in one tap anywhere (the JRC's estimate), counted where a census has it.
  *
  * One controller per layer; each keeps its own file while the page is open, so moving to another
  * square reads it again for that one (a one-tap source is downloaded again, for the new square).
@@ -36,10 +37,11 @@ export interface AreaHost {
   say(message: string, ms?: number): void;
 }
 
-/** The examples we host: Freiburg's rents (2022 census) and central Amsterdam's incomes (CBS). */
+/** The examples we host: Freiburg's rents and residents (2022 census) and central Amsterdam's incomes (CBS). */
 export const AREA_DEMOS: Record<AreaLayer, { center: LngLat; size: number; file: string }> = {
   homes: { center: { lat: 47.99555, lon: 7.85065 }, size: 2000, file: 'areas/freiburg-rent-2022.csv' },
   income: { center: { lat: 52.3702, lon: 4.8952 }, size: 2000, file: 'areas/amsterdam-income-cbs.geojson' },
+  people: { center: { lat: 47.99555, lon: 7.85065 }, size: 2000, file: 'areas/freiburg-people-2022.csv' },
 };
 
 /** A file whose areas all lie within this (km, corner to corner) is a city's: offer to go there. */
@@ -200,7 +202,7 @@ export class AreaController {
   /** A provider's values for the square shown, downloaded straight into the browser. */
   async loadProvider(p: AreaProvider): Promise<void> {
     const last = this.last;
-    if (!p.load || !last) return;
+    if ((!p.load && !p.read) || !last) return;
     this.abort?.abort();
     const ac = new AbortController();
     this.abort = ac;
@@ -210,6 +212,23 @@ export class AreaController {
     this.detach();
     this.syncPanel();
     try {
+      if (p.read) {
+        // read for this square straight away: no file to go through
+        const cut = await p.read(last.center, last.model.sizeM, ac.signal);
+        if (this.abort !== ac) return;
+        this.abort = null;
+        this.downloading = false;
+        const square = squareKey(last.center, last.model.sizeM);
+        this.source = { blob: new Blob(), name: p.name, demo: false, provider: p, square };
+        this.cut = cut;
+        this.key = square;
+        this.columnName = null;
+        this.column = pickColumn(cut.columns, this.layer, cut.cellM);
+        if (!this.on) this.host.select();
+        else this.refresh();
+        return;
+      }
+      if (!p.load) return;
       const res = await fetch(p.load(squareBBox(last.center, last.model.sizeM, 100)), { signal: ac.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
@@ -221,6 +240,16 @@ export class AreaController {
       if (ac.signal.aborted || this.abort !== ac) return;
       this.abort = null;
       this.downloading = false;
+      if (err instanceof AreaReadProblem && err.kind === 'outside') {
+        // the source has nothing in this square (open sea, say): keep it for the next one
+        this.source = { blob: new Blob(), name: p.name, demo: false, provider: p, square: squareKey(last.center, last.model.sizeM) };
+        this.cut = null;
+        this.key = '';
+        this.status = 'outside';
+        this.syncPanel();
+        this.host.changed();
+        return;
+      }
       console.warn('Values could not be downloaded', err);
       this.fail('download');
     }
@@ -299,7 +328,7 @@ export class AreaController {
     const last = this.last;
     if (!model || !last || last.model !== model) return;
     // a provider's download is for one square: get this one's, if it has data here
-    if (src.provider?.load && src.square !== squareKey(last.center, model.sizeM)) {
+    if ((src.provider?.load || src.provider?.read) && src.square !== squareKey(last.center, model.sizeM)) {
       if (!providersFor(this.layer, last.center.lat, last.center.lon).includes(src.provider)) {
         this.cut = null;
         this.key = '';
@@ -350,7 +379,7 @@ export class AreaController {
         this.cut = cut;
         this.key = key;
         const named = this.columnName ? cut.columns.indexOf(this.columnName) : -1;
-        this.column = named >= 0 ? named : pickColumn(cut.columns, this.layer);
+        this.column = named >= 0 ? named : pickColumn(cut.columns, this.layer, cut.cellM);
         this.show(model);
       },
       (err) => {
@@ -420,22 +449,23 @@ export class AreaController {
 
   private profile(): AreaProfile | null {
     const col = this.cut?.columns[this.column];
-    return col ? profileOf(col) : null;
+    return col ? profileOf(col, this.cut!.cellM) : null;
   }
 
   private columnLabel(k = this.column): string {
     const col = this.cut?.columns[k] ?? '';
-    const p = profileOf(col);
+    const p = profileOf(col, this.cut?.cellM ?? 0);
     if (p) return t.areaMeasures[p.measure];
     return this.cut?.titles[col] ?? col;
   }
 
-  /** A value as the profile says (€, $, thousands), else as a plain number. */
+  /** A value as the profile says (€, $, thousands; people as whole numbers), else as a plain number. */
   private format(v: number): string {
     const p = this.profile();
-    if (p) {
+    if (p?.currency) {
       return new Intl.NumberFormat(locale, { style: 'currency', currency: p.currency, minimumFractionDigits: p.decimals, maximumFractionDigits: p.decimals }).format(v * p.scale);
     }
+    if (p) return num(v * p.scale, p.decimals);
     const a = Math.abs(v);
     return num(v, a > 0 && a < 10 && !Number.isInteger(v) ? 2 : a < 100 && !Number.isInteger(v) ? 1 : 0);
   }
@@ -554,7 +584,7 @@ export class AreaController {
     ul.replaceChildren(
       ...list.map((p) => {
         const what = el('span', { className: 'route-note', textContent: t.areaProviderInfo[p.info] });
-        const action = p.load
+        const action = p.load || p.read
           ? el('button', { type: 'button', className: 'btn btn-small', textContent: t.areaLoadHere, dataset: { act: 'provider', id: p.id } })
           : el('a', { className: 'btn btn-small', href: p.link ?? '#', target: '_blank', rel: 'noopener', textContent: p.size ? t.areaDownload(p.size) : t.areaOpenSite });
         return el('li', { className: 'area-provider' }, el('div', {}, el('strong', { textContent: p.name }), ' ', what), action);
@@ -570,7 +600,7 @@ export class AreaController {
     const sel = this.ui.select;
     if (!cut) return;
     // the measures we know first (this layer's, then the other's), then the file's other columns
-    const known = cut.columns.map((c) => profileOf(c));
+    const known = cut.columns.map((c) => profileOf(c, cut.cellM));
     const order = (k: number) => (known[k]?.layer === this.layer ? 0 : known[k] ? 1 : 2);
     const ks = cut.columns.map((_, k) => k).sort((a, b) => order(a) - order(b) || a - b);
     const option = (k: number) => el('option', { value: String(k), textContent: this.columnLabel(k), selected: k === this.column });
@@ -660,6 +690,7 @@ export class AreaController {
     ui.measure.textContent = cut.columns.length < 2 ? `${this.columnLabel()}. ${per}` : per;
     const notes = [t.areaNote];
     if (cut.features.some((f) => f.uncertain)) notes.push(t.areaUncertainNote);
+    if (this.profile()?.estimate) notes.push(t.areaEstimateNote);
     ui.note.textContent = notes.join(' ');
     const p = this.profile();
     const src = this.source;

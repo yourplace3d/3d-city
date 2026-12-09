@@ -83,8 +83,8 @@ const debug = {
   trafficAt: (hour: number) => traffic?.frameAt(hour),
   /** the model's streets and paths (metres E, N of the centre), for tools/video to lay a run along them */
   streets: () => model?.featureSet?.lines.filter((l) => !['rail', 'river', 'canal', 'stream'].includes(l.kind)).map((l) => ({ kind: l.kind, pts: l.pts })) ?? null,
-  /** the Homes and Income layers */
-  areas: (layer: AreaLayer) => (layer === 'homes' ? homes : income)?.debugInfo() ?? null,
+  /** the Homes, Income and People layers */
+  areas: (layer: AreaLayer) => ({ homes, income, people })[layer]?.debugInfo() ?? null,
 };
 (window as unknown as { __yourPlace: typeof debug }).__yourPlace = debug;
 
@@ -167,7 +167,7 @@ const transit: TransitController = new TransitController({
   say: (message, ms) => toast(message, ms),
 });
 
-/** Homes and Income: buildings coloured by values per area, from open data the user loads. */
+/** Homes, Income and People: buildings coloured by values per area, from open data the user loads. */
 const makeAreas = (layer: AreaLayer): AreaController =>
   new AreaController(layer, {
     viewer,
@@ -192,6 +192,7 @@ const makeAreas = (layer: AreaLayer): AreaController =>
   });
 const homes = makeAreas('homes');
 const income = makeAreas('income');
+const people = makeAreas('people');
 
 renderLegend();
 syncControls();
@@ -467,6 +468,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   transit?.attach(next, center);
   homes?.attach(next, center);
   income?.attach(next, center);
+  people?.attach(next, center);
   updateContourNote();
   status.set('terrain', 'done');
   debug.stage = 'terrain';
@@ -556,6 +558,7 @@ function setDataLayer(layer: DataLayerId): void {
   transit.set(layer === 'transit');
   homes?.set(layer === 'homes');
   income?.set(layer === 'income');
+  people?.set(layer === 'people');
   syncSteep();
   // the route wears the steepness colours only on the steepness layer
   if (switched && route.visible) route.refresh();
@@ -625,9 +628,10 @@ function offerOwnPlace(): void {
 /** Put the pin where the state says (e.g. from a shared link), or back on the searched point. */
 function applyPin(m: CityModel): void {
   placePin(m);
-  // the Homes and Income panels say what the pin stands in
+  // the Homes, Income and People panels say what the pin stands in
   homes?.pinMoved();
   income?.pinMoved();
+  people?.pinMoved();
 }
 
 function placePin(m: CityModel): void {
@@ -659,6 +663,7 @@ function movePinTo(x: number, y: number): void {
   state.pin = makeProjector(state.center).toLngLat(hit.e, hit.n);
   homes?.pinMoved();
   income?.pinMoved();
+  people?.pinMoved();
   viewer.requestRender();
   writeHash();
   notice.show(hit.building ? t.pinOnBuilding : t.pinOnSpot, [
@@ -924,7 +929,7 @@ function describe(): void {
   if (trafficLine) lines.push(trafficLine);
   const transitLine = transit?.describe();
   if (transitLine) lines.push(transitLine);
-  for (const a of [homes, income]) {
+  for (const a of [homes, income, people]) {
     const line = a?.describe();
     if (line) lines.push(line);
   }
@@ -1025,7 +1030,7 @@ function bindShare(): void {
   });
 
   // third-party data on the model is credited on the image and the clip too
-  const dataCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? undefined));
+  const dataCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? people?.credit() ?? undefined));
 
   const posterBtn = $<HTMLButtonElement>('poster-btn');
   posterBtn.addEventListener('click', async () => {

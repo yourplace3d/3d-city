@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>How Your Place · Data works · open data about your city in 3D</title>
-    <meta name="description" content="How Your Place · Data shows open data on a 3D model of any place: steep streets, traffic, public transport by the timetable, rents and incomes, your own route. Privacy and data sources." />
+    <meta name="description" content="How Your Place · Data shows open data on a 3D model of any place: steep streets, traffic, public transport by the timetable, rents, incomes and people per square, your own route. Privacy and data sources." />
     <link rel="canonical" href="%SITE_URL%about/" />
     <meta name="theme-color" content="#ebe7df" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1c1b19" media="(prefers-color-scheme: dark)" />
@@ -74,6 +74,10 @@
             The panel lists the open sources known for your place (Germany’s 2022 census rents, CBS for the Netherlands, the US census via Census Reporter);
             any GeoJSON or CSV file with values per area works too. Five colours each hold a fifth of the areas in the square.
             Single points, such as sales, show only as medians of 100 m squares with at least five.</li>
+          <li><strong>People:</strong> the buildings coloured by how many people live in the 100 m square they stand in. Anywhere in the world,
+            one tap loads the European Commission’s estimate (GHS-POP, for 2025): census counts spread over the buildings by their size, as seen
+            from satellites, so it can be too high where buildings hold offices or shops. Where a census publishes 100 m squares, the panel offers
+            the count instead: CBS in the Netherlands in one tap, Germany’s 2022 census as a file to download and load.</li>
           <li><strong>Your route,</strong> over any layer: a run, a ride or a race from a GPX or TCX file, with its steepest climbs, a height profile and a replay at the recorded pace.</li>
         </ul>
         <h3>The model under the data</h3>
@@ -91,7 +95,7 @@
         <ul>
           <li>No account, no cookies, no tracking. The app runs in your browser.</li>
           <li>To see how much it is used, Your Place · Data counts a few things anonymously: the app opened, and which
-            layers are shown (steepness, traffic, public transport, homes, income). Each adds one to a single number
+            layers are shown (steepness, traffic, public transport, homes, income, people). Each adds one to a single number
             for the day, kept in a small database (at Supabase, in Frankfurt). Nothing else is sent: no ID, nothing
             stored on your device, not the place, not what you typed and not a file you loaded, so nobody can be told
             apart. Like any request it comes from your internet address, which is not kept with the count.</li>
@@ -105,7 +109,8 @@
           <li>With the traffic layer on in Hamburg, the corners of the square you’re looking at go to the City of Hamburg’s traffic server, which returns its counts.</li>
           <li>“Find timetables for this place” downloads the <a href="https://mobilitydatabase.org/">Mobility Database</a>’s whole list of timetables, the same for everyone, and picks those for your place on your device;
             loading one downloads it from the Mobility Database, which so learns which timetable you chose, not where you’re looking.</li>
-          <li>“Load for this square” (Homes and Income in the Netherlands) asks the Dutch statistics office’s map server (PDOK) for the corners of the square shown; the other sources are links you open yourself.</li>
+          <li>“Load for this square” (Homes, Income and People in the Netherlands) asks the Dutch statistics office’s map server (PDOK) for the corners of the square shown; the other sources are links you open yourself.</li>
+          <li>The People layer’s estimate is read straight from the European Commission’s file on Amazon Web Services: only the parts for the square shown, so that server learns which part of the world you are looking at.</li>
         </ul>
       </section>
 
@@ -145,6 +150,8 @@
           <li>Rents (Homes): Zensus 2022, Statistische Ämter des Bundes und der Länder, <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>; the Freiburg example is cut from it</li>
           <li>Home values and incomes for the Netherlands: CBS, Kerncijfers wijken en buurten, via PDOK, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; the Amsterdam example is cut from it</li>
           <li>Home values and incomes for the US: U.S. Census Bureau, American Community Survey, via <a href="https://censusreporter.org/">Census Reporter</a></li>
+          <li>People per 100 m square, estimated: GHS-POP R2023A, European Commission, Joint Research Centre (JRC), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, from the <a href="https://human-settlement.emergency.copernicus.eu/">Global Human Settlement Layer</a></li>
+          <li>People per 100 m square, counted: CBS, Kaart van 100 meter bij 100 meter met statistieken, via PDOK, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; Zensus 2022, Statistische Ämter des Bundes und der Länder, <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>, from which the Freiburg example is cut</li>
         </ul>
         <p>
           Your Place · Data is open source under the MIT licence:

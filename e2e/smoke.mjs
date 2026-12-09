@@ -225,7 +225,7 @@ try {
   watchConsole(page, 'desktop');
   await page.goto(base);
   await page.waitForSelector('#welcome', { state: 'visible' });
-  expect(/through data/.test(await page.textContent('#welcome-title')) && (await page.locator('.layer-card').count()) === 6, 'the start page is Your Place · Data’s, with its layers as cards');
+  expect(/through data/.test(await page.textContent('#welcome-title')) && (await page.locator('.layer-card').count()) === 7, 'the start page is Your Place · Data’s, with its layers as cards');
   const fitsDesktop = await landingFits(page);
   expect(fitsDesktop.ok, `the start page shows its title below the search bar and scrolls to its end (title at ${fitsDesktop.title} px, bar ends at ${fitsDesktop.bar})`);
   await shot(page, '01-landing-desktop');

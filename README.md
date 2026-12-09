@@ -56,6 +56,13 @@ shows over whichever layer you pick.
   hold a fifth of the areas in the square; buildings without a value turn grey. The pin's area is outlined
   and its value shown, with how it compares. "Try" loads Freiburg's rents or Amsterdam's incomes, which we
   host. Germany publishes incomes only per town, so the Income layer has no source there yet.
+- **People:** the buildings coloured by how many people live in the 100 m square they stand in. Anywhere,
+  "Load for this square" reads the JRC's GHS-POP estimate for 2025 straight from its 5.7 GB GeoTIFF on S3,
+  only the tiles the square needs (`src/data/sources/ghsPop.ts`: range reads, Mollweide, deflate in the
+  browser); the panel calls it an estimate, since it spreads census counts over buildings by their volume
+  and runs high where buildings hold offices. Counted where a census publishes 100 m squares: CBS in the
+  Netherlands in one tap (`src/data/sources/cbsSquares.ts`), Germany's 2022 census as an 18 MB ZIP to
+  load as it is. "Try" loads Freiburg's census, which we host.
 - **Your route:** load a GPX or TCX file (Strava, Garmin, a race website) and pick the stretch to show; the
   model follows it, over any layer. On Steepness the line takes the steepness colours (and only the route is
   coloured), with start, finish, km markers and the steepest climbs labelled, a replay at the recorded pace,
@@ -190,6 +197,10 @@ Design notes:
   American Community Survey 5-year estimates, via [Census Reporter](https://censusreporter.org/). The
   examples in `public/areas/` (Freiburg's rents, Amsterdam's incomes) are cut from the first two; see the
   README there.
+- People sources: GHS-POP R2023A, European Commission, Joint Research Centre (JRC),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); CBS, Kaart van 100 meter bij 100 meter met
+  statistieken, via PDOK (CC BY 4.0); Zensus 2022 (dl-de/by-2-0), from which `public/areas/freiburg-people-2022.csv`
+  is cut.
 - Photon, Nominatim and Overpass are shared community services with fair-use limits. If the app gets
   very popular, the address search should move to an own or paid geocoder.
 
@@ -209,7 +220,9 @@ this place" downloads the Mobility Database's whole list (the same for everyone)
 device; loading one downloads it from the Mobility Database, which so learns which timetable, not where.
 A file of values for Homes or Income is read in your browser and never uploaded or stored; share links
 carry the layer, not the file. "Load for this square" (CBS) asks PDOK's server for the square's
-corners, as the traffic layer does; the other sources are links you open yourself.
+corners, as the traffic layer does; the other sources are links you open yourself. The People estimate
+is read from the JRC's file on Amazon S3, only the parts for the square shown, so that server learns
+which part of the world is looked at.
 
 ## Known limitations
 
@@ -262,7 +275,8 @@ file of your own that opens where it runs, a square it doesn't reach, a file tha
 that the file never leaves the browser. Homes and Income (`e2e/fixtures/areas.mjs`): both examples, a
 place with no source known, CBS in one tap for the square's box, the census's ZIP as it comes, taps on
 buildings, another file and column, a file for elsewhere, files it can't use, a phone, and that the file
-never leaves the browser. It fails on any console error.
+never leaves the browser. People (`e2e/fixtures/people.mjs`, a made-up tiled GeoTIFF and CBS squares):
+the estimate read range by range, CBS's squares in pieces, the census example. It fails on any console error.
 
 ## Licence
 
