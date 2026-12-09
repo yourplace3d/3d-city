@@ -4,10 +4,13 @@
 //
 //   node tools/video/stills.mjs                  video-out/stills/*.jpg, 2880 × 1620
 //   node tools/video/stills.mjs --only=homes     one of them
+//   node tools/video/stills.mjs --only=trains,route   the two added for the second round of posts
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { AT_S, loadTimetable } from './six-cities.mjs';
+import { loadRun } from './run.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = join(import.meta.dirname, '..', '..');
@@ -93,6 +96,46 @@ const SCENES = [
     source: 'Slopes from the terrain data',
     cam: { az: -10, tilt: 40, dist: 0.92 },
   },
+  {
+    // what r/bahn asked for: regional trains apart from the S-Bahn, at Hamburg's main station
+    key: 'trains',
+    hash: 'lat=53.5528&lon=10.0066&km=1&ex=1.5&dl=transit',
+    setup: (page) => loadTimetable(page, { key: 'trains', feed: 'mdb-3362' }),
+    ready: () => window.__yourPlace.transit()?.status === 'ready' && window.__yourPlace.transit()?.shown,
+    prepare: async (page) => {
+      await page.evaluate((at) => {
+        window.__yourPlace.showPin(false);
+        window.__yourPlace.transitAt(at, 300);
+      }, AT_S);
+      const n = await page.evaluate(() => window.__yourPlace.transit().vehicles);
+      return { text: `Where the timetable puts each of the ${n} trains and buses in this square at 8:00, with a trail of its last five minutes. Regional trains in purple, S-Bahn in green, U-Bahn in blue, dashed where it runs underground. The plan, not live positions.` };
+    },
+    kicker: 'Hamburg Hauptbahnhof · Thursday 10 December, 8:00',
+    title: 'Regional trains, S-Bahn and U-Bahn, each in its own colour',
+    text: '',
+    legend: '#transit-modes',
+    source: 'Timetable: Hamburger Verkehrsverbund (HVV), GTFS (dl-de/by-2-0), via the Mobility Database',
+    cam: { az: 14, tilt: 46, dist: 0.8 },
+  },
+  {
+    // what people liked most in the first round: a route on the real hills
+    key: 'route',
+    hash: 'lat=37.8030&lon=-122.4140&km=2&ex=1.5&dl=steep',
+    setup: loadRun,
+    ready: () => window.__yourPlace.route()?.shown === true,
+    prepare: async (page) => {
+      await page.evaluate(() => window.__yourPlace.showPin(false));
+      const r = await page.evaluate(() => window.__yourPlace.route());
+      console.log(`  the run's climbs: ${JSON.stringify(r?.climbs ?? null)}`);
+      return {};
+    },
+    kicker: 'San Francisco · a 2 km run',
+    title: 'A run on the real hills',
+    text: 'A GPX file on the 3D model, each stretch coloured by how steep it is, with its steepest climb and descent marked. The file stays on your device. This run is made up, along the model’s own streets. Terrain exaggerated 1.5×.',
+    legend: '#steep-scale',
+    source: 'Slopes from the terrain data',
+    cam: { az: 8, tilt: 40, dist: 0.9 },
+  },
 ].filter((s) => !ONLY || ONLY.includes(s.key));
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.geojson': 'application/geo+json', '.csv': 'text/csv', '.zip': 'application/zip', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg' };
@@ -152,7 +195,18 @@ for (const scene of SCENES) {
       div.innerHTML = `<div class="card"><div class="kicker"></div><h1></h1><p class="text"></p><div class="legend">${legend}</div>
         <div class="source"></div><div class="made"></div></div>`;
       div.querySelector('.kicker').textContent = s.kicker;
-      div.querySelector('h1').textContent = s.title;
+      // keep words like "S-Bahn" whole: a line break after "S-" reads badly in a headline
+      const h1 = div.querySelector('h1');
+      for (const [i, word] of s.title.split(' ').entries()) {
+        if (i) h1.append(' ');
+        if (!word.includes('-')) h1.append(word);
+        else {
+          const keep = document.createElement('span');
+          keep.style.whiteSpace = 'nowrap';
+          keep.textContent = word;
+          h1.append(keep);
+        }
+      }
       div.querySelector('.text').textContent = s.text;
       div.querySelector('.source').textContent = `Data: ${s.source}. ${osm}`;
       div.querySelector('.made').textContent = `Made with Your Place · Data, free in the browser: ${site}`;

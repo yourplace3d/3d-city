@@ -66,6 +66,11 @@ const debug = {
   notice: () => (notice.visible ? $('notice-text').textContent : null),
   source: '' as '' | 'tiles' | 'overpass',
   pin: () => model?.pinInfo() ?? null,
+  /** show or hide the pin, for tools/video pictures that compare places rather than point at one */
+  showPin: (visible: boolean) => {
+    model?.showPin(visible);
+    viewer.requestRender();
+  },
   pick: (x: number, y: number) => viewer.pick(x, y),
   /** used by tools/video to drive the camera frame by frame */
   setCamera: (c: Parameters<Viewer['setCameraState']>[0]) => viewer.setCameraState(c),
