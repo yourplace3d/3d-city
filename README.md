@@ -103,7 +103,10 @@ tiles, terrain and address search straight from free public services.
 `https://yourplace3d.github.io/3dcitydata/`. That address is `SITE_URL` in `vite.config.ts` (or the
 `SITE_URL` environment variable in the build), so canonical links, preview images and the sitemap use it;
 change it when the app moves. `tools/og/render.mjs` renders the link preview (`public/og.jpg`) and the
-about page's screenshot from the build, `tools/video/data.mjs` a video of the layers.
+about page's screenshot from the build, `tools/video/data.mjs` a video of the layers, `tools/video/stills.mjs`
+still pictures of single layers, `tools/video/transit-grid.mjs` and `tools/video/cities.mjs` six city centres'
+timetables at 8:00 as one picture and as a video, and `tools/video/changes.mjs` a video of what changed after
+feedback.
 
 ## How it works
 

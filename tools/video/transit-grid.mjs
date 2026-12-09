@@ -4,7 +4,8 @@
 // then laid out with one card and a line of sources in a page of their own, so the fonts match the
 // other stills. Run after `npm run build`:
 //
-//   node tools/video/transit-grid.mjs                 video-out/grid/transit-grid.jpg (and a tile per city)
+//   node tools/video/transit-grid.mjs                 video-out/grid/transit-grid.jpg, three across, and
+//                                                     transit-grid-4x5.jpg, two across (and a tile per city)
 //   node tools/video/transit-grid.mjs --only=berlin   render that city's tile again, then the picture
 //   node tools/video/transit-grid.mjs --layout        the picture again from the tiles already rendered
 //
@@ -15,6 +16,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { AT_S, CITIES, cityHash, DAY, loadTimetable, MODE_COLOURS, MODE_NAMES, MODE_SWATCH, TRAIL_S } from './six-cities.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = join(import.meta.dirname, '..', '..');
@@ -27,90 +29,12 @@ const LAYOUT_ONLY = args.includes('--layout');
 const ONLY = args.find((a) => a.startsWith('--only='))?.slice(7).split(',') ?? null;
 const SITE = process.env.SITE ?? 'yourplace3d.github.io/3dcitydata';
 
-/** The weekday shown, the same in every city, and the moment: local time in each city. */
-const DAY = '2026-12-10';
-const AT_S = 8 * 3600;
-/** a trail of each vehicle's last five minutes */
-const TRAIL_S = 300;
-/** the square: 2 km, terrain exaggerated 1.5× as in the other pictures */
-const KM = 2;
 /** the same camera everywhere: looking north, from the south */
 const CAM = { az: 0, tilt: 48, dist: 0.78 };
 /** each tile, in CSS pixels (rendered at 1×; the picture is three of them wide) */
 const TILE = { width: 1200, height: 860 };
 /** the empty sky above the models, cropped off in the picture */
 const CROP_TOP = 150;
-
-// The centre of each square: the old centre, with the main station inside the square where it's near.
-// Feeds: the Mobility Database's id (mobilitydatabase.org/feeds/<id>). `short` names the publisher in the
-// picture's sources line; licences and the attribution each publisher asks for go in the post's comment.
-// `note`: what the picture would otherwise leave a reader wondering about, checked in each feed.
-const CITIES = [
-  {
-    key: 'hamburg',
-    name: 'Hamburg',
-    lat: 53.5512,
-    lon: 9.9985,
-    feed: 'mdb-3362',
-    short: 'HVV',
-    note: 'Trains, S-Bahn, U-Bahn and buses',
-  },
-  {
-    key: 'berlin',
-    name: 'Berlin',
-    lat: 52.5195,
-    lon: 13.4005,
-    feed: 'mdb-782',
-    short: 'VBB',
-    // the regional trains run that day, but the timetable sends none through Alexanderplatz and Friedrichstraße
-    note: 'S-Bahn, U-Bahn, trams and buses; no regional trains cross the centre that day',
-  },
-  {
-    key: 'vienna',
-    name: 'Vienna',
-    lat: 48.2085,
-    lon: 16.3725,
-    feed: 'mdb-648',
-    short: 'Wiener Linien',
-    // Wien Mitte, on ÖBB's S-Bahn trunk line, is in the square
-    note: 'U-Bahn, trams and buses; ÖBB’s S-Bahn isn’t in this timetable',
-  },
-  {
-    key: 'prague',
-    name: 'Prague',
-    lat: 50.0855,
-    lon: 14.4250,
-    feed: 'mdb-767',
-    short: 'PID',
-    note: 'Trains, metro, trams and buses',
-  },
-  {
-    key: 'budapest',
-    name: 'Budapest',
-    lat: 47.4975,
-    lon: 19.0510,
-    feed: 'mdb-990',
-    short: 'BKK',
-    note: 'Metro, trams, trolleybuses and buses',
-  },
-  {
-    key: 'freiburg',
-    name: 'Freiburg',
-    lat: 47.9965,
-    lon: 7.8485,
-    feed: 'mdb-1115',
-    short: 'VAG Freiburg',
-    // the main station is in the square
-    note: 'Trams and buses; DB’s trains aren’t in this timetable',
-  },
-];
-
-const MODE_COLOURS = { rail: '#7b3fb5', suburban: '#008300', subway: '#2a78d6', tram: '#e34948', bus: '#5f5a55', ferry: '#c98500', other: '#1aa3a3' };
-const MODE_NAMES = { rail: 'Regional trains', suburban: 'S-Bahn, suburban trains', subway: 'U-Bahn, metro', tram: 'Trams', bus: 'Buses', ferry: 'Ferries', other: 'Other' };
-const MODE_SWATCH = {
-  subway: `repeating-linear-gradient(90deg, ${MODE_COLOURS.subway} 0 7px, transparent 7px 11px)`,
-  ferry: `repeating-linear-gradient(90deg, ${MODE_COLOURS.ferry} 0 6px, transparent 6px 10px)`,
-};
 
 // ------------------------------------------------------------------ static server for dist/
 
@@ -146,33 +70,10 @@ if (!LAYOUT_ONLY) {
     const t0 = Date.now();
     const page = await ctx.newPage();
     page.on('pageerror', (e) => console.log(`  [${city.key}] page error: ${e.message}`));
-    await page.goto(`${base}#lat=${city.lat}&lon=${city.lon}&km=${KM}&ex=1.5&dl=transit`);
+    await page.goto(`${base}#${cityHash(city)}`);
     await page.waitForFunction(() => ['ready', 'error'].includes(window.__yourPlace?.stage), null, { timeout: 240000 }).catch(() => {});
 
-    // find the place's timetables and load the city's, as a person would
-    await page.evaluate(() => document.getElementById('transit-find-btn').click());
-    await page.waitForFunction(() => window.__yourPlace.transit().found, null, { timeout: 120000 });
-    const found = await page.evaluate(() => window.__yourPlace.transit().found);
-    const at = found.indexOf(city.feed);
-    if (at < 0) throw new Error(`${city.key}: ${city.feed} isn't among the timetables found (${found.join(', ')})`);
-    await page.evaluate((k) => document.querySelectorAll('#transit-feeds li button')[k].click(), at);
-    const ok = await page
-      .waitForFunction(() => window.__yourPlace.transit().status === 'ready' && window.__yourPlace.transit().shown, null, { timeout: 900000, polling: 1000 })
-      .then(() => true, () => false);
-    if (!ok) throw new Error(`${city.key}: the timetable didn't load (${JSON.stringify(await page.evaluate(() => window.__yourPlace.transit().problem))})`);
-
-    // the day
-    const range = await page.evaluate(() => {
-      const input = document.getElementById('transit-date');
-      return { min: input.min, max: input.max };
-    });
-    if ((range.min && DAY < range.min) || (range.max && DAY > range.max)) throw new Error(`${city.key}: ${DAY} is outside the timetable (${range.min} to ${range.max})`);
-    await page.evaluate((v) => {
-      const input = document.getElementById('transit-date');
-      input.value = v;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    }, DAY);
-    await page.waitForFunction((v) => window.__yourPlace.transit().day === v && window.__yourPlace.transit().shown, DAY, { timeout: 120000 });
+    await loadTimetable(page, city);
 
     // no app controls, the same camera, the moment
     await page.addStyleTag({ content: HIDE });
@@ -216,24 +117,31 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const order = [...CITIES].sort((a, b) => meta[b.key].vehicles - meta[a.key].vehicles);
 const most = meta[order[0].key].vehicles;
 const listing = (names) => names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
-const W = TILE.width * 3 + 2 * 28 + 2 * 64;
-
-const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+// two layouts from the same tiles: three across (for a desktop screen) and two across, 4:5 (for a phone)
+const LAYOUTS = [
+  { file: 'transit-grid.jpg', cols: 3 },
+  { file: 'transit-grid-4x5.jpg', cols: 2 },
+];
+for (const { file, cols } of LAYOUTS) {
+  const W = TILE.width * cols + (cols - 1) * 28 + 2 * 64;
+  const narrow = cols < 3;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600;650&display=block">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; background: #f4f1ec; color: #1e1c19; font-family: Inter, system-ui, sans-serif; }
   .page { width: ${W}px; padding: 60px 64px 44px; }
-  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; margin-bottom: 44px; }
+  header { display: flex; flex-direction: ${narrow ? 'column' : 'row'}; align-items: ${narrow ? 'flex-start' : 'flex-end'}; justify-content: space-between;
+    gap: ${narrow ? 30 : 64}px; margin-bottom: 44px; }
   .kicker { font: 650 22px/1.3 Inter, system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #b13a15; }
-  h1 { margin: 14px 0 0; font: 500 80px/1.04 Fraunces, Georgia, serif; letter-spacing: -0.018em; }
+  h1 { margin: 14px 0 0; font: 500 ${narrow ? 88 : 80}px/1.04 Fraunces, Georgia, serif; letter-spacing: -0.018em; }
   .text { margin: 22px 0 0; max-width: 2150px; font: 400 29px/1.45 Inter, system-ui, sans-serif; color: #3d3832; }
-  ul.modes { display: grid; grid-template-columns: repeat(2, auto); gap: 16px 44px; margin: 0 0 6px; padding: 28px 34px; list-style: none; flex: none;
-    border-radius: 18px; background: #fbfaf7; box-shadow: 0 6px 24px rgba(60, 50, 35, 0.10), 0 1px 3px rgba(60, 50, 35, 0.10);
+  ul.modes { display: ${narrow ? 'flex' : 'grid'}; flex-wrap: wrap; grid-template-columns: repeat(2, auto); gap: 16px 44px; margin: 0 0 6px; padding: 28px 34px;
+    list-style: none; flex: none; border-radius: 18px; background: #fbfaf7; box-shadow: 0 6px 24px rgba(60, 50, 35, 0.10), 0 1px 3px rgba(60, 50, 35, 0.10);
     font: 400 27px/1.3 Inter, system-ui, sans-serif; white-space: nowrap; }
   ul.modes li { display: flex; align-items: center; gap: 14px; }
   ul.modes i { display: inline-block; width: 46px; height: 12px; border-radius: 6px; }
-  .grid { display: grid; grid-template-columns: repeat(3, ${TILE.width}px); gap: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(${cols}, ${TILE.width}px); gap: 28px; }
   figure { margin: 0; border-radius: 18px; overflow: hidden; background: #fbfaf7;
     box-shadow: 0 6px 24px rgba(60, 50, 35, 0.12), 0 1px 3px rgba(60, 50, 35, 0.12); }
   figcaption { padding: 24px 30px 20px; }
@@ -271,16 +179,17 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <div class="made">Made with Your Place · Data, free in the browser: ${esc(SITE)}</div>
   </footer>
 </div></body></html>`;
-writeFileSync(join(out, 'layout.html'), html);
-
-const ctx = await browser.newContext({ viewport: { width: W, height: 1000 }, deviceScaleFactor: 1 });
-const page = await ctx.newPage();
-await page.goto(`${base}__grid/layout.html`);
-await page.evaluate(() => document.fonts.ready);
-await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 60000 });
-const file = join(out, 'transit-grid.jpg');
-await page.locator('.page').screenshot({ path: file, type: 'jpeg', quality: 90 });
-console.log(`→ video-out/grid/transit-grid.jpg`);
-await ctx.close();
+  const name = file.replace(/\.jpg$/, '.html');
+  writeFileSync(join(out, name), html);
+  const ctx = await browser.newContext({ viewport: { width: W, height: 1000 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  await page.goto(`${base}__grid/${name}`);
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 60000 });
+  const box = await page.locator('.page').boundingBox();
+  await page.locator('.page').screenshot({ path: join(out, file), type: 'jpeg', quality: 90 });
+  console.log(`→ video-out/grid/${file}, ${Math.round(box.width)} × ${Math.round(box.height)}`);
+  await ctx.close();
+}
 await browser.close();
 server.close();
