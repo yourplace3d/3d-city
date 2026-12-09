@@ -106,7 +106,8 @@ change it when the app moves. `tools/og/render.mjs` renders the link preview (`p
 about page's screenshot from the build, `tools/video/data.mjs` a video of the layers, `tools/video/stills.mjs`
 still pictures of single layers, `tools/video/transit-grid.mjs` and `tools/video/cities.mjs` six city centres'
 timetables at 8:00 as one picture and as a video, and `tools/video/changes.mjs` a video of what changed after
-feedback.
+feedback, and `tools/video/music.mjs` puts a soft piano piece of our own under a video (it needs
+FluidSynth and a General MIDI soundfont).
 
 ## How it works
 
