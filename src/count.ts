@@ -4,7 +4,7 @@
  * (`docs/supabase/counts.sql`, the same one as Your Place's).
  *
  * What is sent is the app's name, the event and, for a layer, its name (steep, traffic, transit, homes,
- * income or people). Nothing about the visitor: no ID, no cookie, nothing kept in the browser, not the place, not a
+ * income, people, noise or air). Nothing about the visitor: no ID, no cookie, nothing kept in the browser, not the place, not a
  * file they loaded, not the page's address. Like any request it reaches the server from the visitor's
  * internet address, which the count does not keep. The about page says so.
  *

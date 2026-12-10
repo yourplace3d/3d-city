@@ -44,7 +44,7 @@ export async function dataAppChecks({ browser, base, routeAll, expect, watchCons
   }));
   expect(/^Your Place · Data/.test(head.title) && head.title.length <= 60 && /^https:\/\/.+\/$/.test(head.canonical) && !/\/data\/$/.test(head.canonical), `the data app has its own page at its own address (“${head.title}”, ${head.canonical})`);
   expect(head.manifest.name === 'Your Place · Data' && head.icon, 'it installs as its own app, with its own icon');
-  expect(head.cards === 7 && head.examples === 0 && !head.print && !head.other, 'its start page shows the layers as cards, without example places, and your route on its own; nothing to print, no way to another app');
+  expect(head.cards === 9 && head.examples === 0 && !head.print && !head.other, 'its start page shows the layers as cards, without example places, and your route on its own; nothing to print, no way to another app');
   await shot(page, 'd0-data-landing');
 
   // ---- steepness, the first layer, for a place searched
@@ -55,7 +55,7 @@ export async function dataAppChecks({ browser, base, routeAll, expect, watchCons
   let s = await steep();
   expect(s.on && s.shown && s.pieces > 20 && s.lengths[2] + s.lengths[3] + s.lengths[4] > 0, `steepness colours the roads and paths (${s.pieces} pieces; m per class ${s.lengths.join(', ')})`);
   expect((await page.isVisible('#steep-legend')) && (await page.locator('#steep-scale li').count()) === 4 && (await page.isHidden('#traffic-control')), 'a legend shows the four classes');
-  expect((await page.isVisible('#route-load-btn')) && (await page.locator('#data-layer-group [role="radio"]').count()) === 6, 'your route has its own place under the layer switch, not one of the layers');
+  expect((await page.isVisible('#route-load-btn')) && (await page.locator('#data-layer-group [role="radio"]').count()) === 8, 'your route has its own place under the layer switch, not one of the layers');
   expect(/dl=steep/.test(await page.evaluate(() => location.hash)) && /^Stuttgart · Your Place Data$/.test(await page.title()), 'the link and the tab name the layer and the place');
   expect(/steeper than 6%: [\d.]+ km/.test(await page.textContent('#describe')), 'the description says how much is steep');
   await settle(page, 1500);

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Your Place · Data · open data about your city in 3D</title>
-    <meta name="description" content="Steep streets, traffic in Hamburg, trams and buses by your city’s timetable, rents, incomes, people per square and your run, on a 3D model of any place. Free." />
+    <meta name="description" content="Steep streets, traffic, trams and buses by your city’s timetable, rents, incomes, people, noise, fine dust and your run on a 3D model of any place. Free." />
     <link rel="canonical" href="%SITE_URL%" />
     <meta name="theme-color" content="#ebe7df" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1c1b19" media="(prefers-color-scheme: dark)" />
@@ -16,7 +16,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Your Place · Data" />
     <meta property="og:title" content="Your Place · Data · open data about your city in 3D" />
-    <meta property="og:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents, incomes and people per square. Free, in your browser." />
+    <meta property="og:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents, incomes, people per square, noise and air. Free, in your browser." />
     <meta property="og:url" content="%SITE_URL%" />
     <meta property="og:image" content="%SITE_URL%og.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -25,7 +25,7 @@
     <meta property="og:locale" content="en_GB" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Your Place · Data · open data about your city in 3D" />
-    <meta name="twitter:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents, incomes and people per square. Free, in your browser." />
+    <meta name="twitter:description" content="Open data about a city on a 3D model: steep streets, traffic, trams and buses by the timetable, rents, incomes, people per square, noise and air. Free, in your browser." />
     <meta name="twitter:image" content="%SITE_URL%og.jpg" />
     <meta name="twitter:image:alt" content="Freiburg’s buildings coloured by rent per m² on a 3D model, in Your Place · Data" />
 
@@ -104,7 +104,7 @@
         <div class="welcome-inner">
           <p class="eyebrow">Your Place · Data</p>
           <h1 id="welcome-title" data-t="dataWelcomeTitle">Your city, through data</h1>
-          <p class="lede" data-t="dataWelcomeLede">Open data about a city on a 3D model: how steep its streets are, how busy, how its trams and buses run, what homes cost, what people earn and how many live there. Search a place, then pick a layer.</p>
+          <p class="lede" data-t="dataWelcomeLede">Open data about a city on a 3D model: how steep its streets are, how busy, how its trams and buses run, what homes cost, what people earn, how many live there, how loud it is and how clean the air. Search a place, then pick a layer.</p>
           <div class="layer-cards">
             <section class="layer-card" aria-labelledby="card-steep-title">
               <h2 id="card-steep-title"><i class="swatch swatch-steep" aria-hidden="true"></i><span data-t="dataLayers.steep">Steepness</span></h2>
@@ -130,6 +130,14 @@
             <section class="layer-card" aria-labelledby="card-people-title">
               <h2 id="card-people-title"><i class="swatch swatch-people" aria-hidden="true"></i><span data-t="dataLayers.people">People</span></h2>
               <p data-t="cardPeople">How many people live in each 100 m square, as building colours: an estimate anywhere in the world, counted by the census where it’s published.</p>
+            </section>
+            <section class="layer-card" aria-labelledby="card-noise-title">
+              <h2 id="card-noise-title"><i class="swatch swatch-noise" aria-hidden="true"></i><span data-t="dataLayers.noise">Noise</span></h2>
+              <p data-t="cardNoise">How loud the roads are over a day, evening and night, from the noise maps cities make for the EU. Hamburg and Berlin so far.</p>
+            </section>
+            <section class="layer-card" aria-labelledby="card-air-title">
+              <h2 id="card-air-title"><i class="swatch swatch-air" aria-hidden="true"></i><span data-t="dataLayers.air">Air</span></h2>
+              <p data-t="cardAir">Fine dust right now from citizens’ sensors, wherever they stand, and nitrogen dioxide street by street in Berlin.</p>
             </section>
           </div>
           <section class="layer-card route-card" aria-labelledby="card-route-title">
@@ -186,6 +194,8 @@
               <button type="button" role="radio" data-value="homes" aria-checked="false" tabindex="-1"><i class="swatch swatch-homes" aria-hidden="true"></i><span data-t="dataLayers.homes">Homes</span></button>
               <button type="button" role="radio" data-value="income" aria-checked="false" tabindex="-1"><i class="swatch swatch-income" aria-hidden="true"></i><span data-t="dataLayers.income">Income</span></button>
               <button type="button" role="radio" data-value="people" aria-checked="false" tabindex="-1"><i class="swatch swatch-people" aria-hidden="true"></i><span data-t="dataLayers.people">People</span></button>
+              <button type="button" role="radio" data-value="noise" aria-checked="false" tabindex="-1"><i class="swatch swatch-noise" aria-hidden="true"></i><span data-t="dataLayers.noise">Noise</span></button>
+              <button type="button" role="radio" data-value="air" aria-checked="false" tabindex="-1"><i class="swatch swatch-air" aria-hidden="true"></i><span data-t="dataLayers.air">Air</span></button>
             </div>
             <div class="steep-legend" id="steep-legend">
               <ul class="steep-scale" id="steep-scale"></ul>
@@ -290,6 +300,39 @@
             <div class="area-control" id="homes-control" hidden></div>
             <div class="area-control" id="income-control" hidden></div>
             <div class="area-control" id="people-control" hidden></div>
+            <div class="noise-control" id="noise-control" hidden>
+              <p class="traffic-status" id="noise-status" role="status" hidden></p>
+              <div class="traffic-actions">
+                <button type="button" class="btn" id="noise-retry" hidden data-t="trafficRetry">Try again</button>
+                <span class="env-places" id="noise-places" hidden></span>
+              </div>
+              <div class="env-key" id="noise-key" hidden>
+                <p class="env-scale-title" data-t="noiseScale">Road noise, day–evening–night (dB), and its share of the square</p>
+                <ul class="area-legend" id="noise-scale"></ul>
+                <p class="area-pin" id="noise-pin" hidden></p>
+              </div>
+              <p class="route-note" data-t="noiseNote">Road traffic noise as the city’s noise map has it: the average over a day, evening and night (Lden), with the evening counting 5 dB more and the night 10 dB more, on a 10 m grid. Quieter places and the insides of buildings aren’t coloured. At the pin: the loudest level within 15 m, its facade. The WHO advises under 53 dB from roads.</p>
+              <p class="route-note" id="noise-credit"></p>
+            </div>
+            <div class="air-control" id="air-control" hidden>
+              <div class="segmented segmented-small" role="radiogroup" aria-label="Air" data-t-attr="aria-label:dataLayers.air" id="air-kind-group">
+                <button type="button" role="radio" data-value="pm25" aria-checked="true"><span data-t="airKinds.pm25">Fine dust now</span></button>
+                <button type="button" role="radio" data-value="no2" aria-checked="false" tabindex="-1"><span data-t="airKinds.no2">NO₂ per street</span></button>
+              </div>
+              <p class="traffic-status" id="air-status" role="status" hidden></p>
+              <div class="traffic-actions">
+                <button type="button" class="btn" id="air-retry" hidden data-t="trafficRetry">Try again</button>
+                <button type="button" class="btn" id="air-berlin" hidden data-t="airShowBerlin">Show Berlin</button>
+              </div>
+              <div class="env-key" id="air-key" hidden>
+                <p class="env-scale-title" id="air-scale-title"></p>
+                <ul class="area-legend" id="air-scale"></ul>
+                <p class="env-summary" id="air-summary"></p>
+                <p class="area-pin" id="air-pin" hidden></p>
+              </div>
+              <p class="route-note" id="air-note"></p>
+              <p class="route-note" id="air-credit"></p>
+            </div>
           </div>
           <div class="control route-control" id="route-control">
             <div class="control-label">

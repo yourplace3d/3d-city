@@ -24,7 +24,7 @@
 --   app 'data' (Your Place · Data, yourplace3d.github.io/3dcitydata):
 --     open     as above
 --     layer    a data layer shown on a place, once a page load for each layer; detail its name:
---              steep, traffic, transit, homes, income or people ('other' for a layer added later and not yet here)
+--              steep, traffic, transit, homes, income, people, noise or air ('other' for a layer added later and not yet here)
 --   both:
 --     limited  a minute in which the app sent more than 600 counts; the rest of that minute was not counted
 -- An open is a page load, not a person: someone who reloads or comes back tomorrow is counted again.
@@ -49,7 +49,7 @@ create table if not exists public.app_counts (
   constraint app_counts_pkey primary key (day, app, event, detail)
 );
 comment on table public.app_counts is
-  'Per day (UTC), how much Your Place (app yourplace: open, model, poster view/map, print stl/3mf) and Your Place · Data (app data: open, layer steep/traffic/transit/homes/income/people/other) are used; limited: a minute over the rate limit. Counts only, nothing about the visitor. Written through count_app(); see docs/supabase/counts.sql in yourplace3d/3d-city.';
+  'Per day (UTC), how much Your Place (app yourplace: open, model, poster view/map, print stl/3mf) and Your Place · Data (app data: open, layer steep/traffic/transit/homes/income/people/noise/air/other) are used; limited: a minute over the rate limit. Counts only, nothing about the visitor. Written through count_app(); see docs/supabase/counts.sql in yourplace3d/3d-city.';
 
 -- the rate limit's tally: calls per app and minute, kept for an hour
 create table if not exists public.app_count_minutes (
@@ -88,7 +88,7 @@ begin
     if e in ('open', 'model') then d := ''; end if;
   elsif a = 'data' then
     if e is null or e not in ('open', 'layer') then return; end if;
-    if e = 'layer' and d not in ('steep', 'traffic', 'transit', 'homes', 'income', 'people') then d := 'other'; end if;
+    if e = 'layer' and d not in ('steep', 'traffic', 'transit', 'homes', 'income', 'people', 'noise', 'air') then d := 'other'; end if;
     if e = 'open' then d := ''; end if;
   else
     return;

@@ -2064,3 +2064,51 @@ a.fab {
   font-size: 13.5px;
   font-weight: 560;
 }
+
+/* ------------------------------------------------------------------ noise and air */
+
+.swatch-noise {
+  background: linear-gradient(90deg, #d9c6ea 0 33%, #9568c2 33% 66%, #45216f 66%);
+}
+
+.swatch-air {
+  background: linear-gradient(90deg, #a8dcd3 0 33%, #33998d 33% 66%, #0b4843 66%);
+}
+
+.noise-control:not([hidden]),
+.air-control:not([hidden]) {
+  display: block;
+  margin-top: 10px;
+}
+
+.env-places:not([hidden]) {
+  display: contents;
+}
+
+.env-places .btn {
+  margin-top: 8px;
+}
+
+.env-key {
+  margin-top: 10px;
+}
+
+.env-scale-title {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.env-key .area-legend li {
+  font-variant-numeric: tabular-nums;
+}
+
+.noise-share {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.env-summary {
+  margin: 8px 0 0;
+  font-size: 13px;
+}

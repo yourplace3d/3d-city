@@ -1,7 +1,7 @@
 # Your Place · Data
 
 **Open data about your city on a 3D model: how steep its streets are, how busy, how its trams and buses
-run, what homes cost and what people earn. Search any place, pick a layer. Free, no account, works on
+run, what homes cost and what people earn, how loud it is and how clean the air. Search any place, pick a layer. Free, no account, works on
 your phone.**
 
 **[Open Your Place · Data →](https://yourplace3d.github.io/3dcitydata/)** · [How it works](https://yourplace3d.github.io/3dcitydata/about/) · [Changelog](CHANGELOG.md)
@@ -63,6 +63,19 @@ shows over whichever layer you pick.
   and runs high where buildings hold offices. Counted where a census publishes 100 m squares: CBS in the
   Netherlands in one tap (`src/data/sources/cbsSquares.ts`), Germany's 2022 census as an 18 MB ZIP to
   load as it is. "Try" loads Freiburg's census, which we host.
+- **Noise (Hamburg, Berlin):** road traffic noise from the city's strategic noise map (2022, Lden: day,
+  evening and night, with the evening counting 5 dB more and the night 10 dB more), painted on the ground
+  in five purples from 55 dB to 75 dB and more, with the share of the square at each level and the loudest
+  level within 15 m of the pin (its facade). The map comes from the city's WMS as a picture for the square;
+  its colours are read back into classes (`src/data/sources/noiseMaps.ts`). Elsewhere the panel offers
+  Hamburg and Berlin. A Europe-wide map (the EEA's) can follow once its servers are back.
+- **Air:** fine dust (PM2.5) now, anywhere people run sensors: the low-cost sensors of
+  [Sensor.Community](https://sensor.community/) on balconies and in gardens, their last 5 minutes, as
+  discs coloured against the WHO's guideline, with the median of the square (sensors up to 3 km around it
+  when there are none inside). They aren't official stations: in fog they read too high, so readings at
+  85 % humidity or more get a dashed rim. In Berlin also **NO₂ per street**: the city's model of the
+  yearly mean along its main streets (2020, with a forecast for 2025), coloured against the EU limit of
+  40 µg/m³, with the street at the pin.
 - **Your route:** load a GPX or TCX file (Strava, Garmin, a race website) and pick the stretch to show; the
   model follows it, over any layer. On Steepness the line takes the steepness colours (and only the route is
   coloured), with start, finish, km markers and the steepest climbs labelled, a replay at the recorded pace,
@@ -201,6 +214,13 @@ Design notes:
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); CBS, Kaart van 100 meter bij 100 meter met
   statistieken, via PDOK (CC BY 4.0); Zensus 2022 (dl-de/by-2-0), from which `public/areas/freiburg-people-2022.csv`
   is cut.
+- Noise in Hamburg: Freie und Hansestadt Hamburg, Behörde für Umwelt, Klima, Energie und
+  Agrarwirtschaft, strategic noise maps 2022, [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0).
+- Noise and NO₂ per street in Berlin: Senatsverwaltung für Mobilität, Verkehr, Klimaschutz und Umwelt
+  Berlin, [Umweltatlas](https://www.berlin.de/umweltatlas/) (strategic noise maps 2022; traffic air
+  pollution 2020/2025), [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0).
+- Fine dust: [Sensor.Community](https://sensor.community/),
+  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each is credited in the panel and on images.
 - Photon, Nominatim and Overpass are shared community services with fair-use limits. If the app gets
   very popular, the address search should move to an own or paid geocoder.
 
@@ -222,7 +242,9 @@ A file of values for Homes or Income is read in your browser and never uploaded 
 carry the layer, not the file. "Load for this square" (CBS) asks PDOK's server for the square's
 corners, as the traffic layer does; the other sources are links you open yourself. The People estimate
 is read from the JRC's file on Amazon S3, only the parts for the square shown, so that server learns
-which part of the world is looked at.
+which part of the world is looked at. With Noise on in Hamburg or Berlin, the square's corners go to that
+city's noise map server; with Air on, the square's corners (and 3 km around) go to Sensor.Community's
+server, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
 
 ## Known limitations
 
@@ -276,7 +298,11 @@ that the file never leaves the browser. Homes and Income (`e2e/fixtures/areas.mj
 place with no source known, CBS in one tap for the square's box, the census's ZIP as it comes, taps on
 buildings, another file and column, a file for elsewhere, files it can't use, a phone, and that the file
 never leaves the browser. People (`e2e/fixtures/people.mjs`, a made-up tiled GeoTIFF and CBS squares):
-the estimate read range by range, CBS's squares in pieces, the census example. It fails on any console error.
+the estimate read range by range, CBS's squares in pieces, the census example. Noise and Air
+(`e2e/fixtures/environment.mjs`: a made-up noise map PNG, sensors and street sections): a place without a
+noise map and the cities offered, Hamburg's map with its shares and the pin, the sensors with their median
+and a humid one, a place with no sensor inside, NO₂ outside Berlin and in Berlin, and a phone. It fails on
+any console error.
 
 ## Licence
 

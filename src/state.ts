@@ -26,11 +26,14 @@ export interface Layers {
 }
 
 /** The data layers of Your Place · Data; one is shown at a time (a route of your own shows over any). */
-export const DATA_LAYERS = ['steep', 'traffic', 'transit', 'homes', 'income', 'people'] as const;
+export const DATA_LAYERS = ['steep', 'traffic', 'transit', 'homes', 'income', 'people', 'noise', 'air'] as const;
 export type DataLayerId = (typeof DATA_LAYERS)[number];
 /** What the traffic layer counts. */
 export const TRAFFIC_KINDS = ['cars', 'bikes'] as const;
 export type TrafficKind = (typeof TRAFFIC_KINDS)[number];
+/** What the air layer shows: fine dust now (sensors), or NO₂ per street (a city's model). */
+export const AIR_KINDS = ['pm25', 'no2'] as const;
+export type AirKind = (typeof AIR_KINDS)[number];
 
 /** Orbit camera: angles in degrees, distance in metres, target offset in metres (E, N). */
 export interface CameraState {
@@ -62,6 +65,8 @@ export interface ViewState {
   traffic: TrafficKind;
   /** the traffic layer: how far each count spreads along the streets (m) */
   spread: number;
+  /** the air layer: fine dust or NO₂ */
+  air: AirKind;
 }
 
 export const DEFAULT_STATE: ViewState = {
@@ -77,6 +82,7 @@ export const DEFAULT_STATE: ViewState = {
   data: null,
   traffic: 'cars',
   spread: 300,
+  air: 'pm25',
 };
 
 /** The traffic layer's spread (m): its range and steps. */
@@ -104,6 +110,7 @@ export function encodeState(s: ViewState): string {
   if (s.data) p.set('dl', s.data);
   if (s.data === 'traffic' && s.traffic !== 'cars') p.set('tk', s.traffic);
   if (s.data === 'traffic' && s.spread !== DEFAULT_STATE.spread) p.set('sp', String(s.spread));
+  if (s.data === 'air' && s.air !== 'pm25') p.set('ak', s.air);
   if (s.route) p.set('rt', s.route);
   // commas are fine in a fragment and keep links readable
   return p.toString().replace(/%2C/g, ',');
@@ -140,6 +147,7 @@ export function decodeState(raw: string, base: ViewState = DEFAULT_STATE): ViewS
   s.traffic = TRAFFIC_KINDS.find((k) => k === p.get('tk')) ?? 'cars';
   const sp = Number(p.get('sp'));
   s.spread = p.has('sp') && Number.isFinite(sp) ? Math.max(SPREAD_RANGE.min, Math.min(SPREAD_RANGE.max, Math.round(sp / SPREAD_RANGE.step) * SPREAD_RANGE.step)) : DEFAULT_STATE.spread;
+  s.air = AIR_KINDS.find((k) => k === p.get('ak')) ?? 'pm25';
   return s;
 }
 
