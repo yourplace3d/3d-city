@@ -7,8 +7,11 @@
  * the share menu and only applied when the file is written.
  */
 
-/** The parts of the print the colour file tells apart. */
-export const PAINT = { ground: 0, buildings: 1, roads: 2, water: 3, green: 4 } as const;
+/**
+ * The parts of the print the colour file tells apart. The ground can be told apart by height too:
+ * then its lowest level stays `ground`, and the higher ones are `groundMid` and `groundHigh`.
+ */
+export const PAINT = { ground: 0, buildings: 1, roads: 2, water: 3, green: 4, groundMid: 5, groundHigh: 6 } as const;
 
 /** Filament per part (indexed by PAINT): the ground is always 1; 1 for another part means "like the ground". */
 export type Filaments = readonly number[];
@@ -16,11 +19,21 @@ export type Filaments = readonly number[];
 /**
  * Ground 1, buildings and the title 2, roads 3, water 4, and parks and woods like the ground: four
  * filaments, as an AMS or AMS Lite holds. Parks get their own filament when someone picks one.
+ *
+ * The ground's levels, where they are asked for: the high ground shares the buildings' filament, so
+ * two levels still need only four (houses stand out from it by their shape; roads, which are only
+ * a colour, would be lost on it); a middle level takes a fifth.
  */
-export const DEFAULT_FILAMENTS: Filaments = [1, 2, 3, 4, 1];
+export const DEFAULT_FILAMENTS: Filaments = [1, 2, 3, 4, 1, 5, 2];
 
 /** How many filaments a part can be given. */
 export const MAX_FILAMENTS = 5;
+
+/** The most levels the ground is told apart into by height. */
+export const MAX_LEVELS = 3;
+
+/** The parts of the ground's levels, from the lowest up: two are low and high, three have a middle. */
+export const levelParts = (count: number): number[] => (count >= 3 ? [PAINT.ground, PAINT.groundMid, PAINT.groundHigh] : [PAINT.ground, PAINT.groundHigh]);
 
 /** Whether two of a triangle's three grid points are in the mask. */
 const most = (mask: ArrayLike<number> | undefined, a: number, b: number, c: number): boolean =>

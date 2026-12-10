@@ -18,7 +18,7 @@ import polygonClipping from 'polygon-clipping';
 import { signedArea, type Polygon } from '../geo/polygon';
 import { moveRoof, roofMesh, type RoofFrame } from '../geo/roof';
 import type { HeightGrid } from '../geo/terrain';
-import { groundPart, PAINT } from './paint';
+import { groundPart, levelParts, PAINT } from './paint';
 import { addRoads, BURY_MM, type PrintRoad } from './roads';
 import { addCarvedTerrainBlock } from './sunkenRoads';
 
@@ -59,13 +59,31 @@ export interface PrintOptions {
   water?: ArrayLike<number>;
   /** Parks and woods at each grid point (as `water`): their ground triangles get the parks' filament. */
   green?: ArrayLike<number>;
+  /**
+   * The ground told apart by height, for the colour file: the heights (mm above the lowest ground,
+   * rising; see groundLevels) where one level ends and the next begins. The terrain block is cut
+   * along them, so each level ends in a level line, and its ground gets the part of its level.
+   */
+  levelsMm?: readonly number[];
+  /**
+   * Parts that take the ground's level too (PAINT.roads, water, green): those printed in the
+   * ground's own filament, which would otherwise cross the higher levels in the lowest one's.
+   */
+  levelLike?: readonly number[];
 }
 
 
 export const PRINT_SHELL_GAP_MM = 0.01;
 
 export const PRINT_SIZES_MM = [100, 150, 200] as const;
+/** The base under the lowest ground (mm): 3 unless chosen otherwise. */
 export const PRINT_BASE_MM = 3;
+/**
+ * The thinnest base to choose: sunken water lies 1 mm under the lowest ground, and often is the
+ * lowest ground, so this leaves 1 mm of floor under it.
+ */
+export const PRINT_BASE_MIN_MM = 2;
+export const PRINT_BASE_MAX_MM = 10;
 
 type V = [number, number, number];
 
@@ -152,6 +170,9 @@ export function buildPrint(grid: HeightGrid, buildings: PrintBuilding[], opts: P
     }
   }
   if (!cut) addTerrainBlock(t, grid, opts.exaggeration, s, base, opts.water, opts.green);
+  const levels = opts.levelsMm?.length ? opts.levelsMm : null;
+  const like = (opts.levelLike ?? []).filter((p) => p === PAINT.roads || p === PAINT.water || p === PAINT.green);
+  if (levels) cutAtLevels(t, 0, levels, [PAINT.ground, ...like]);
   t.colour = PAINT.buildings;
   // building columns start halfway into the base: always inside the block
   const bottom = base / 2;
@@ -162,13 +183,111 @@ export function buildPrint(grid: HeightGrid, buildings: PrintBuilding[], opts: P
     addPrism(t, b.poly, b.top * s, bottom - gap * 0.3 * (i % 97), s, gap * (1 + 0.4 * (i % 5)), b.roof && moveRoof(b.roof, 0, 0, s));
   });
   t.colour = PAINT.roads;
+  const raised = t.count;
   if (cut) {
     // bridges stay raised: over water and valleys there is nothing to cut them into
     const bridges = roads.filter((r) => r.bridge);
     if (bridges.length) addRoads(t, grid, bridges, { s, exaggeration: opts.exaggeration, buryMm: sink + BURY_MM });
   } else if (roads.length) addRoads(t, grid, roads, { s, exaggeration: opts.exaggeration });
+  // raised roads printed like the ground follow its levels; their buried undersides stay unpainted
+  if (levels && like.includes(PAINT.roads)) cutAtLevels(t, raised, levels, [PAINT.roads]);
   t.colour = PAINT.ground;
   return t;
+}
+
+/** A level of the ground is at least this high in the print (mm): three layers at 0.2 mm. */
+export const LEVEL_MIN_MM = 0.6;
+
+/**
+ * Where the ground changes level in a print `sideMm` wide: its relief in `count` equal steps of
+ * height, in fewer where it is too low for that many, and in none ([]) where it is too low for two.
+ * In mm above the grid's reference (its lowest point; a bigger map's base), rising.
+ */
+export function groundLevels(grid: HeightGrid, sideMm: number, exaggeration: number, count: number): number[] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of grid.elev) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  if (!(hi > lo)) return [];
+  const mm = (sideMm / grid.sizeM) * exaggeration;
+  const from = (lo - grid.min) * mm;
+  const relief = (hi - lo) * mm;
+  const fit = Math.min(Math.floor(count), Math.floor(relief / LEVEL_MIN_MM + 1e-9));
+  if (fit < 2) return [];
+  return Array.from({ length: fit - 1 }, (_, k) => from + (relief * (k + 1)) / fit);
+}
+
+/**
+ * Cut the triangles from `from` on along the level planes z = each of `heights` (mm, any order),
+ * and give those of `parts` the part of the level they lie in (levelParts: as many levels as
+ * heights, and one).
+ *
+ * Every triangle from `from` on is cut, whatever its part, so shells stay closed: a point where an
+ * edge crosses a plane is computed from that edge's two ends alone, lower end first, so the
+ * triangles on both sides of the edge get the very same point. Triangles the planes miss stay
+ * exactly as they are.
+ */
+export function cutAtLevels(t: Triangles, from: number, heights: readonly number[], parts: readonly number[]): void {
+  // as the file stores them: a plane then never falls between two heights that are one in the file
+  const hs = [...new Set(heights.map(Math.fround))].sort((a, b) => a - b);
+  if (!hs.length || from >= t.count) return;
+  const level = levelParts(hs.length + 1);
+  const data = t.data.slice(from * 9, t.count * 9);
+  const paint = t.paint.slice(from, t.count);
+  const end = t.count - from;
+  t.count = from;
+  /** The part of a piece whose corners' heights add up to `sum`: its own, or its level's. */
+  const part = (own: number, sum: number, corners: number): number => {
+    if (!parts.includes(own)) return own;
+    const z = sum / corners;
+    let k = 0;
+    while (k < hs.length && hs[k] <= z) k++;
+    return level[Math.min(k, level.length - 1)];
+  };
+  const crossing = (p: V, q: V, h: number): V => {
+    const f = (h - p[2]) / (q[2] - p[2]);
+    return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, h];
+  };
+  for (let k = 0; k < end; k++) {
+    const o = k * 9;
+    const a: V = [data[o], data[o + 1], data[o + 2]];
+    const b: V = [data[o + 3], data[o + 4], data[o + 5]];
+    const c: V = [data[o + 6], data[o + 7], data[o + 8]];
+    const low = Math.min(a[2], b[2], c[2]);
+    const high = Math.max(a[2], b[2], c[2]);
+    const inside = hs.filter((h) => h > low && h < high);
+    if (!inside.length) {
+      t.push(a, b, c, part(paint[k], a[2] + b[2] + c[2], 3));
+      continue;
+    }
+    // the outline, with a point wherever an edge crosses a plane
+    let loop: V[] = [];
+    for (const [p, q] of [[a, b], [b, c], [c, a]] as Array<[V, V]>) {
+      loop.push(p);
+      if (p[2] < q[2]) for (const h of inside) if (h > p[2] && h < q[2]) loop.push(crossing(p, q, h));
+      if (p[2] > q[2]) for (let i = inside.length - 1; i >= 0; i--) if (inside[i] > q[2] && inside[i] < p[2]) loop.push(crossing(q, p, inside[i]));
+    }
+    const emit = (piece: V[]) => {
+      let sum = 0;
+      for (const v of piece) sum += v[2];
+      const colour = part(paint[k], sum, piece.length);
+      // a fan: the piece is convex. A corner cut off a sliver can come out as one point twice: no surface
+      for (let i = 1; i < piece.length - 1; i++) t.pushSolid(piece[0], piece[i], piece[i + 1], colour);
+    };
+    // each plane meets the outline in exactly two of its points: split there, lowest plane first
+    for (const h of inside) {
+      const i = loop.findIndex((v) => v[2] === h);
+      const j = loop.findIndex((v, m) => m > i && v[2] === h);
+      const one = loop.slice(i, j + 1);
+      const other = [...loop.slice(j), ...loop.slice(0, i + 1)];
+      const below = one.some((v) => v[2] < h) ? one : other;
+      emit(below);
+      loop = below === one ? other : one;
+    }
+    emit(loop);
+  }
 }
 
 function addTerrainBlock(t: Triangles, grid: HeightGrid, ex: number, s: number, base: number, water?: ArrayLike<number>, green?: ArrayLike<number>): void {

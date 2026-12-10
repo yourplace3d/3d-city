@@ -11,15 +11,16 @@ import { isWebGL2Available, Viewer } from './scene/viewer';
 import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type Layers, type ViewState } from './state';
 import { FIX_HEIGHT_MAX, FIX_HEIGHT_MIN, fixesForSquare, makeFix, MAX_FIXES, sameFixes, storedFixes, storeFixes, type Fix } from './fixes';
 import type { RoofChoice } from './geo/roof';
-import { buildPrint, PRINT_BASE_MM, printScale, toBinaryStl, Triangles } from './export/stl';
-import { DEFAULT_FILAMENTS, PAINT, type Filaments } from './export/paint';
+import { buildPrint, groundLevels, PRINT_BASE_MAX_MM, PRINT_BASE_MIN_MM, PRINT_BASE_MM, printScale, toBinaryStl, Triangles } from './export/stl';
+import { DEFAULT_FILAMENTS, MAX_LEVELS, PAINT, type Filaments } from './export/paint';
 import { to3mf } from './export/threemf';
 import { buildTiledPrint, MAX_TILES, tileName } from './export/tiles';
 import { makeZip, type ZipEntry } from './export/zip';
 import { depthInMetres, GREEN_RAISE_MM, shiftMasked, sinkWater, WATER_DEPTH_MM } from './export/water';
 import { ROAD_RAISE_MM, type PrintRoad } from './export/roads';
 import { ROAD_SINK_MM } from './export/sunkenRoads';
-import { addLabel, loadGlyphs } from './export/label';
+import { addFrame, addLabel, loadGlyphs } from './export/label';
+import { GLB_COLOURS, toGlb } from './export/glb';
 import { drawMapPoster, exportFileName, makeMapPoster, makePoster, mapPosterMeta, posterFileName, posterMeta } from './ui/poster';
 import { MAP_COLOURS, MAP_PALETTES, type MapPalette } from './export/streetMap';
 import { setupSearch } from './ui/search';
@@ -1000,6 +1001,30 @@ function bindShare(): void {
 
   let printMm = 150;
   let printTiles = 1;
+  // the base under the lowest ground: 3 mm unless chosen otherwise (a bigger map keeps the one it began with)
+  let baseMm = PRINT_BASE_MM;
+  const baseRange = $<HTMLInputElement>('print-base');
+  baseRange.min = String(PRINT_BASE_MIN_MM);
+  baseRange.max = String(PRINT_BASE_MAX_MM);
+  const showBase = () => {
+    baseRange.value = String(baseMm);
+    $('base-out').textContent = `${num(baseMm)} mm`;
+  };
+  baseRange.addEventListener('input', () => {
+    baseMm = Number(baseRange.value) || PRINT_BASE_MM;
+    showBase();
+  });
+  // a frame goes around one piece: not around tiles, nor around a square of a bigger map
+  const frame = $<HTMLInputElement>('print-frame');
+  let wantFrame = false;
+  frame.addEventListener('change', () => {
+    wantFrame = frame.checked;
+  });
+  const syncFrame = () => {
+    const can = printTiles === 1 && !state.series;
+    frame.disabled = !can;
+    frame.checked = can && wantFrame;
+  };
   const updatePrintNote = () => {
     const note = `${localScale(state.size, printMm * printTiles)} · ${t.terrainTimes(num(state.exaggeration, 1))}`;
     const total = num((printMm * printTiles) / 10);
@@ -1015,6 +1040,8 @@ function bindShare(): void {
     [PAINT.roads, $<HTMLSelectElement>('fil-roads')],
     [PAINT.water, $<HTMLSelectElement>('fil-water')],
     [PAINT.green, $<HTMLSelectElement>('fil-green')],
+    [PAINT.groundMid, $<HTMLSelectElement>('fil-mid')],
+    [PAINT.groundHigh, $<HTMLSelectElement>('fil-high')],
   ];
   try {
     const saved = JSON.parse(localStorage.getItem('yp-filaments') ?? 'null');
@@ -1036,11 +1063,42 @@ function bindShare(): void {
       }
     });
   }
-  /** "1 ground, 2 buildings and title, 3 roads + parks and woods, 4 water": the filaments in use, in order. */
-  const filamentPlan = (f: Filaments): string => {
-    const names = [t.colourParts.ground, t.colourParts.buildings, t.colourParts.roads, t.colourParts.water, t.colourParts.green];
-    const used = [...new Set(f)].sort((a, b) => a - b);
-    return used.map((n) => `${n} ${names.filter((_, part) => f[part] === n).join(' + ')}`).join(', ');
+  // the ground told apart by height, in 2 or 3 levels: remembered too
+  const levelsSelect = $<HTMLSelectElement>('fil-levels');
+  let wantLevels = 1;
+  try {
+    const saved = Number(localStorage.getItem('yp-levels'));
+    if (Number.isInteger(saved) && saved >= 1 && saved <= MAX_LEVELS) wantLevels = saved;
+  } catch {
+    /* no storage: one colour */
+  }
+  /** How many levels are asked for: one in a bigger map, where each square would change level at its own heights. */
+  const levelCount = () => (state.series ? 1 : wantLevels);
+  const syncLevels = () => {
+    const n = levelCount();
+    levelsSelect.disabled = !!state.series;
+    levelsSelect.value = String(n);
+    $('fil-mid-row').hidden = n < 3;
+    $('fil-high-row').hidden = n < 2;
+  };
+  levelsSelect.addEventListener('change', () => {
+    wantLevels = Number(levelsSelect.value) || 1;
+    try {
+      localStorage.setItem('yp-levels', String(wantLevels));
+    } catch {
+      /* not remembered, still used */
+    }
+    syncLevels();
+  });
+  /**
+   * "1 ground, 2 buildings and title, 3 roads + parks and woods, 4 water": the filaments in use, in order.
+   * With `levels` of ground in the file, the ground's is the low one, and the others are named too.
+   */
+  const filamentPlan = (f: Filaments, levels = 1): string => {
+    const p = t.colourParts;
+    const names = [levels > 1 ? p.low : p.ground, p.buildings, p.roads, p.water, p.green, levels > 2 ? p.mid : '', levels > 1 ? p.high : ''];
+    const used = [...new Set(f.filter((_, part) => names[part]))].sort((a, b) => a - b);
+    return used.map((n) => `${n} ${names.filter((name, part) => name && f[part] === n).join(' + ')}`).join(', ');
   };
   $('print-colour').addEventListener('change', () => updatePrintNote());
   // roads in the print: level with the ground, raised, or cut into it
@@ -1068,6 +1126,11 @@ function bindShare(): void {
     $('series-on').hidden = !s;
     ledge.disabled = !!s;
     if (s) ledge.checked = false;
+    baseRange.disabled = !!s;
+    if (s) baseMm = s.base ?? PRINT_BASE_MM;
+    showBase();
+    syncFrame();
+    syncLevels();
     for (const b of sizeButtons) {
       b.disabled = !!s && b.dataset.value !== String(s.mm);
       if (s) {
@@ -1078,7 +1141,7 @@ function bindShare(): void {
     if (s) {
       printMm = s.mm;
       $('series-where').textContent = t.seriesHere(squareLabel(s.i, s.j));
-      $('series-fixed').textContent = t.seriesFixed(num(s.mm / 10), num(s.ex, 1));
+      $('series-fixed').textContent = t.seriesFixed(num(s.mm / 10), num(s.ex, 1), num(baseMm));
     }
     updatePrintNote();
   }
@@ -1122,7 +1185,7 @@ function bindShare(): void {
     }
     startBtn.disabled = false;
     const origin = { lat: round(center.lat, 5), lon: round(center.lon, 5) };
-    state.series = { origin, i: 0, j: 0, ref: referenceHeight(lowest), n: model.grid.n, z: model.grid.zoom, mm: printMm, ex: state.exaggeration };
+    state.series = { origin, i: 0, j: 0, ref: referenceHeight(lowest), n: model.grid.n, z: model.grid.zoom, mm: printMm, ex: state.exaggeration, ...(baseMm === PRINT_BASE_MM ? {} : { base: baseMm }) };
     state.pin = null;
     dialog.close();
     syncControls();
@@ -1166,7 +1229,7 @@ function bindShare(): void {
           const tris = buildPrint(
             terrain.grid,
             m.printBuildings(s.ref),
-            { sideMm: s.mm, baseMm: PRINT_BASE_MM, exaggeration: s.ex, sinkRoadsMm: terrain.sinkRoadsMm, paintRoads: terrain.paintRoads, water: terrain.water, green: terrain.green },
+            { sideMm: s.mm, baseMm: s.base ?? PRINT_BASE_MM, exaggeration: s.ex, sinkRoadsMm: terrain.sinkRoadsMm, paintRoads: terrain.paintRoads, water: terrain.water, green: terrain.green },
             terrain.roads,
           );
           done.water ||= terrain.done.water;
@@ -1234,14 +1297,15 @@ function bindShare(): void {
    * The print's terrain and roads, as chosen: water sunk, parks and woods raised (where the square
    * has them), roads raised or sunk. `done` lists what was changed, for the message and the tiles' note.
    */
-  const printLayers = (totalMm: number, m: CityModel = model!) => {
+  const printLayers = (totalMm: number, m: CityModel = model!, forScreen = false) => {
     const metres = (mm: number) => depthInMetres(mm, totalMm, state.size, state.exaggeration);
     // a square of a bigger map measures from the map's base, so the pieces meet at the seams
     const series = state.series;
     let grid = series ? withReference(m.grid, series.ref) : m.grid;
     const done = { water: false, green: false, roads: false };
-    // the colour file paints the water even where it isn't sunk
-    const colour = $<HTMLInputElement>('print-colour').checked;
+    // the colour file paints the water even where it isn't sunk; the model for the screen is always in colour
+    const colourFile = $<HTMLInputElement>('print-colour').checked;
+    const colour = colourFile || forScreen;
     const sink = $<HTMLInputElement>('print-water').checked;
     const water = sink || colour ? m.printWater() : null;
     if (water && sink) {
@@ -1260,22 +1324,49 @@ function bindShare(): void {
     done.roads = roads.length > 0;
     const sinkRoadsMm = done.roads && roadsMode === 'sunk' ? ROAD_SINK_MM : undefined;
     const paintRoads = done.roads && roadsMode === 'level';
+    // the ground told apart by height, where the colour file's plan asks for it: equal steps of the
+    // real relief (water not yet sunk, parks not yet raised), fewer or none where it is too flat
+    const asked = colourFile ? levelCount() : 1;
+    const levelsMm = asked > 1 ? groundLevels(m.grid, totalMm, state.exaggeration, asked) : [];
+    const levels = levelsMm.length + 1;
+    const perMetre = (totalMm / m.grid.sizeM) * state.exaggeration;
+    const heights = levelsMm.map((h) => `${num(Math.round(m.grid.min + h / perMetre))} m`).join(', ');
+    const f = filaments();
+    // roads, water and parks printed in the ground's own filament take its levels; on screen each keeps its colour
+    const levelLike = forScreen ? [] : [PAINT.roads, PAINT.water, PAINT.green].filter((part) => f[part] === 1);
     /** The note once the print is built: sunk roads that had to be raised after all say so. */
     const note = (raisedInstead: boolean) =>
       [
         done.water ? t.waterSunk(num(WATER_DEPTH_MM)) : '',
         done.green ? t.greenRaised(num(GREEN_RAISE_MM, 1)) : '',
         !done.roads ? '' : raisedInstead ? t.roadsRaisedInstead(num(ROAD_RAISE_MM, 1)) : sinkRoadsMm ? t.roadsSunk(num(ROAD_SINK_MM, 1)) : paintRoads ? t.roadsPainted : t.roadsRaised(num(ROAD_RAISE_MM, 1)),
-        colour ? t.colourSaved(filamentPlan(filaments())) : '',
+        colour ? t.colourSaved(filamentPlan(f, levels)) : '',
+        asked < 2 ? '' : levels > 1 ? t.levelsSaved(heights, levels, levels < asked) : t.levelsFlat,
         series && m.grid.min < series.ref ? t.seriesClamped : '',
       ].join('');
-    return { grid, roads, done, sinkRoadsMm, paintRoads, note, colour, water: colour && water ? water : undefined, green: colour && green ? green : undefined };
+    return {
+      grid,
+      roads,
+      done,
+      sinkRoadsMm,
+      paintRoads,
+      note,
+      colour,
+      water: colour && water ? water : undefined,
+      green: colour && green ? green : undefined,
+      levelsMm: levels > 1 ? levelsMm : undefined,
+      levelLike,
+      /** for the notes: how many levels of ground the file has, and the heights (above sea level) where they change */
+      levels,
+      heights,
+    };
   };
   const tilesRange = $<HTMLInputElement>('tiles-range');
   tilesRange.max = String(MAX_TILES);
   tilesRange.addEventListener('input', () => {
     printTiles = Number(tilesRange.value);
     $('tiles-out').textContent = printTiles > 1 ? t.tilesOut(printTiles) : t.onePiece;
+    syncFrame();
     updatePrintNote();
   });
 
@@ -1405,6 +1496,32 @@ function bindShare(): void {
     }
   });
 
+  /**
+   * The print in one piece, as chosen: the block with its buildings and roads, then the frame and
+   * the title (on a strip in front, or on the frame's front side). `size` says how big it is on the bed.
+   */
+  const buildPiece = async (name: string, forScreen = false) => {
+    const terrain = printLayers(printMm, model!, forScreen);
+    const tris = buildPrint(
+      terrain.grid,
+      model!.printBuildings(state.series?.ref),
+      { sideMm: printMm, baseMm, exaggeration: state.exaggeration, sinkRoadsMm: terrain.sinkRoadsMm, paintRoads: terrain.paintRoads, water: terrain.water, green: terrain.green, levelsMm: terrain.levelsMm, levelLike: terrain.levelLike },
+      terrain.roads,
+    );
+    const broken = tris.skipped;
+    const framed = frame.checked;
+    const label = ledge.checked ? addLabel(tris, await loadGlyphs(), [name, subtitle()], printMm, baseMm, framed) : null;
+    const rim = framed ? addFrame(tris, printMm, baseMm, label?.depthMm) : 0;
+    const cmOf = (mm: number) => num(Math.round(mm) / 10, Number.isInteger(Math.round(mm) / 10) ? 0 : 1);
+    const cm = num(printMm / 10);
+    const size = rim
+      ? t.printWithFrame(cm, cmOf(printMm + 2 * rim), cmOf(printMm + rim + Math.max(rim, label?.depthMm ?? 0)))
+      : label
+        ? t.printWithStrip(cm, cmOf(printMm + label.depthMm))
+        : t.printSquare(cm);
+    return { terrain, tris, broken, label, size };
+  };
+
   // 3D print: terrain block + buildings as one watertight STL, in millimetres
   const stlBtn = $<HTMLButtonElement>('stl-btn');
   stlBtn.addEventListener('click', async () => {
@@ -1423,11 +1540,7 @@ function bindShare(): void {
         return;
       }
       const scale = printScale(state.size, printMm);
-      const terrain = printLayers(printMm);
-      const tris = buildPrint(terrain.grid, model.printBuildings(state.series?.ref), { sideMm: printMm, baseMm: PRINT_BASE_MM, exaggeration: state.exaggeration, sinkRoadsMm: terrain.sinkRoadsMm, paintRoads: terrain.paintRoads, water: terrain.water, green: terrain.green }, terrain.roads);
-      const brokenBuildings = tris.skipped;
-      // the title in raised letters on a strip in front of the model
-      const label = $<HTMLInputElement>('print-ledge').checked ? addLabel(tris, await loadGlyphs(), [name, subtitle()], printMm, PRINT_BASE_MM) : null;
+      const { terrain, tris, broken: brokenBuildings, label, size } = await buildPiece(name);
       const about = `${name}, ${seriesHeader()}${state.size / 1000} km, ${scale}, terrain x${state.exaggeration.toFixed(1)}`;
       const stl = terrain.colour ? await to3mf(tris, name, about, filaments()) : toBinaryStl(tris, about);
       const saved = terrain.colour
@@ -1439,9 +1552,6 @@ function bindShare(): void {
       }
       count('print', terrain.colour ? '3mf' : 'stl');
       const mb = num(stl.byteLength / 1048576, stl.byteLength < 10485760 ? 1 : 0);
-      const depth = label ? Math.round(label.depthMm) : 0;
-      const cm = num(printMm / 10);
-      const size = depth ? t.printWithStrip(cm, num((printMm + depth) / 10, Number.isInteger((printMm + depth) / 10) ? 0 : 1)) : t.printSquare(cm);
       const left = brokenBuildings ? t.brokenLeftOut(num(brokenBuildings), brokenBuildings) : '';
       const missing = label?.missing.length ? t.fontMissing(label.missing.join(' '), label.missing.length) : '';
       msg.textContent = `${t.saved(size, localScale(state.size, printMm), num(tris.count), mb)}${terrain.note(tris.roadsRaisedInstead)}${left}${missing}`;
@@ -1453,6 +1563,39 @@ function bindShare(): void {
     }
   });
 
+  // the same model for the screen: a GLB in colour, for 3D programs, presentations and AR viewers
+  const glbBtn = $<HTMLButtonElement>('glb-btn');
+  glbBtn.addEventListener('click', async () => {
+    if (!model || !state.center) return;
+    if (debug.stage === 'loading' || debug.stage === 'terrain') {
+      msg.textContent = t.stillLoading;
+      return;
+    }
+    glbBtn.disabled = true;
+    msg.textContent = t.buildingGlb;
+    await new Promise((r) => window.setTimeout(r, 30)); // let the message show
+    try {
+      const name = title();
+      const { tris, size } = await buildPiece(name, true);
+      const about = `${name}, ${seriesHeader()}${state.size / 1000} km, ${printScale(state.size, printMm)}, terrain x${state.exaggeration.toFixed(1)}`;
+      // the buildings as on screen where they are one colour there (by height they are white, as in a print)
+      const colours = [...GLB_COLOURS];
+      if (state.style !== 'ramp') colours[PAINT.buildings] = BUILDING_COLOURS[state.style];
+      const glb = toGlb(tris, name, about, colours);
+      // in the iPhone app the file goes to the share sheet, which can be closed without saving
+      if (!(await saveBlob(new Blob([glb], { type: 'model/gltf-binary' }), exportFileName(name, state.size, `${seriesPart()}${printMm / 10}cm.glb`)))) {
+        msg.textContent = '';
+        return;
+      }
+      msg.textContent = t.glbSaved(size, num(glb.byteLength / 1048576, glb.byteLength < 10485760 ? 1 : 0));
+    } catch (err) {
+      console.error(err);
+      msg.textContent = t.glbFailed;
+    } finally {
+      glbBtn.disabled = false;
+    }
+  });
+
   /** The print as n × n tiles in a ZIP, with the title strip as its own piece and a note on the layout. */
   async function saveTiles(name: string): Promise<void> {
     if (!model) return;
@@ -1460,7 +1603,12 @@ function bindShare(): void {
     const totalMm = printMm * n;
     const scale = printScale(state.size, totalMm);
     const terrain = printLayers(totalMm);
-    const tiles = buildTiledPrint(terrain.grid, model.printBuildings(state.series?.ref), { sideMm: printMm, baseMm: PRINT_BASE_MM, exaggeration: state.exaggeration, sinkRoadsMm: terrain.sinkRoadsMm, paintRoads: terrain.paintRoads, water: terrain.water, green: terrain.green, tiles: n }, terrain.roads);
+    const tiles = buildTiledPrint(
+      terrain.grid,
+      model.printBuildings(state.series?.ref),
+      { sideMm: printMm, baseMm, exaggeration: state.exaggeration, sinkRoadsMm: terrain.sinkRoadsMm, paintRoads: terrain.paintRoads, water: terrain.water, green: terrain.green, levelsMm: terrain.levelsMm, levelLike: terrain.levelLike, tiles: n },
+      terrain.roads,
+    );
     const raisedInstead = tiles.some((tile) => tile.tris.roadsRaisedInstead);
     const ext = terrain.colour ? '3mf' : 'stl';
     /** One piece of the ZIP: an STL, or a colour 3MF (already compressed, so stored as it is). */
@@ -1475,7 +1623,7 @@ function bindShare(): void {
     let label: ReturnType<typeof addLabel> = null;
     if ($<HTMLInputElement>('print-ledge').checked) {
       const ledge = new Triangles();
-      label = addLabel(ledge, await loadGlyphs(), [name, subtitle()], printMm, PRINT_BASE_MM);
+      label = addLabel(ledge, await loadGlyphs(), [name, subtitle()], printMm, baseMm);
       if (label) files.push({ name: `title.${ext}`, data: await piece(ledge, name, `${name}, title strip`) });
     }
     const last = tileName(n - 1, n - 1);
@@ -1490,7 +1638,8 @@ function bindShare(): void {
       terrain.done.water ? t.readmeWater(num(WATER_DEPTH_MM)) : '',
       terrain.done.green ? t.readmeGreen(num(GREEN_RAISE_MM, 1)) : '',
       !terrain.done.roads ? '' : raisedInstead ? t.readmeRoads(num(ROAD_RAISE_MM, 1)) : terrain.sinkRoadsMm ? t.readmeRoadsSunk(num(ROAD_SINK_MM, 1)) : terrain.paintRoads ? t.readmeRoadsPainted : t.readmeRoads(num(ROAD_RAISE_MM, 1)),
-      terrain.colour ? t.readmeColour(filamentPlan(filaments())) : '',
+      terrain.colour ? t.readmeColour(filamentPlan(filaments(), terrain.levels)) : '',
+      terrain.levels > 1 ? t.readmeLevels(terrain.heights, terrain.levels) : '',
       '',
       t.readmeCredit,
     ].filter((l, i, a) => l || a[i - 1]).join('\n');

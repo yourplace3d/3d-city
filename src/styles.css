@@ -1489,6 +1489,10 @@ input[type='range'] {
   font-size: 14px;
 }
 
+.colour-row[hidden] {
+  display: none;
+}
+
 .colour-row select {
   min-width: 52px;
   min-height: 32px;

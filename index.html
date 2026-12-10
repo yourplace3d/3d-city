@@ -316,6 +316,12 @@
             </div>
             <input type="range" id="tiles-range" min="1" max="8" step="1" value="1" />
             <label class="check"><input type="checkbox" id="print-ledge" checked /> <span data-t="titleStrip">Add the title in raised letters on a strip in front</span></label>
+            <label class="check"><input type="checkbox" id="print-frame" /> <span data-t="printFrame">Add a frame around the model (one piece only)</span></label>
+            <div class="control-label tiles-label">
+              <label for="print-base" data-t="baseLabel">Base under the lowest ground</label>
+              <output id="base-out" for="print-base">3 mm</output>
+            </div>
+            <input type="range" id="print-base" min="2" max="10" step="1" value="3" />
             <fieldset class="paint-set">
               <legend data-t="paintEdges">Edges to paint along</legend>
               <label class="check"><input type="checkbox" id="print-water" checked /> <span data-t="sinkWater">Sink water 1 mm</span></label>
@@ -336,6 +342,9 @@
               <label class="colour-row"><span data-t="filRoads">Roads</span> <select id="fil-roads"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></label>
               <label class="colour-row"><span data-t="filWater">Water</span> <select id="fil-water"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option></select></label>
               <label class="colour-row"><span data-t="filGreen">Parks and woods</span> <select id="fil-green"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+              <label class="colour-row"><span data-t="groundLevels">Ground by height</span> <select id="fil-levels"><option value="1" selected data-t="levelsOne">One colour</option><option value="2" data-t="levelsTwo">2 levels</option><option value="3" data-t="levelsThree">3 levels</option></select></label>
+              <label class="colour-row" id="fil-mid-row" hidden><span data-t="filMid">Middle ground</span> <select id="fil-mid"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option></select></label>
+              <label class="colour-row" id="fil-high-row" hidden><span data-t="filHigh">High ground</span> <select id="fil-high"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
             </fieldset>
             <details class="series" id="series">
               <summary data-t="seriesMore">Want to print more of the area?</summary>
@@ -366,6 +375,7 @@
               </div>
             </details>
             <button type="button" class="btn btn-wide" id="stl-btn" data-t="stlButton">Download 3D print file (STL)</button>
+            <button type="button" class="btn btn-wide" id="glb-btn" data-t="glbButton">Download 3D model in colour (GLB)</button>
           </div>
           <p class="dialog-note" id="share-msg" role="status" aria-live="polite"></p>
         </form>

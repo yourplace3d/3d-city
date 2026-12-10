@@ -611,6 +611,31 @@ try {
       level.paints['0C'] > 1000 && level.open === 0 && /Roads level with the ground, painted\./.test(await page.textContent('#share-msg')),
       `level roads are painted in colour (${level.paints['0C']} road triangles, ${level.open} open edges, ${(level.zip.length / 1048576).toFixed(1)} MB)`,
     );
+    // the ground told apart by height: three levels, the middle and the high one each in a filament
+    expect(!(await page.isVisible('#fil-mid-row')) && !(await page.isVisible('#fil-high-row')), 'the ground is one colour until levels are asked for');
+    await page.selectOption('#fil-levels', '3');
+    expect((await page.isVisible('#fil-mid-row')) && (await page.isVisible('#fil-high-row')), 'asking for three levels shows a filament for the middle and the high ground');
+    await page.locator('#fil-high-row').scrollIntoViewIfNeeded();
+    await shot(page, '06l-ground-levels-option');
+    const stepped = await colourFile('06l-colour-levels.3mf');
+    const steppedMsg = await page.textContent('#share-msg');
+    expect(
+      stepped.paints['2C'] > 1000 && stepped.paints['8'] > level.paints['8'] + 1000 && stepped.tris > level.tris && stepped.open === 0,
+      `the ground in three levels: ${stepped.paints['2C']} triangles of middle ground on filament 5, ${stepped.paints['8'] - level.paints['8']} of high ground with the buildings on 2, ${stepped.open} open edges`,
+    );
+    expect(
+      /Ground in 3 levels by height, changing at [\d,]+ m, [\d,]+ m above sea level\./.test(steppedMsg) && /filament 1 low ground \+ parks and woods, 2 buildings and title \+ high ground, 3 roads, 4 water, 5 middle ground\./.test(steppedMsg),
+      `the dialog says where the ground changes level and which filament each level takes (“${steppedMsg.trim()}”)`,
+    );
+    // two levels need no fifth filament, and the choice is remembered on this device
+    await page.selectOption('#fil-levels', '2');
+    const two = await colourFile('06l-colour-two-levels.3mf');
+    expect(
+      !two.paints['2C'] && two.paints['8'] > level.paints['8'] + 1000 && two.open === 0 && /Ground in 2 levels by height, changing at [\d,]+ m above sea level\./.test(await page.textContent('#share-msg')) && !(await page.isVisible('#fil-mid-row')),
+      `two levels are low and high ground: nothing on a fifth filament (${two.paints['8'] - level.paints['8']} triangles of high ground)`,
+    );
+    expect((await page.evaluate(() => localStorage.getItem('yp-levels'))) === '2', 'the number of levels is remembered on this device');
+    await page.selectOption('#fil-levels', '1');
     await page.click('#print-roads-group [data-value="sunk"]');
   }
   await page.uncheck('#print-colour');
@@ -623,6 +648,70 @@ try {
       el.value = String(v);
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }, n);
+  // a thicker base, chosen with the slider
+  const setBase = (target, mm) =>
+    target.$eval('#print-base', (el, v) => {
+      el.value = String(v);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, mm);
+  expect((await page.textContent('#base-out')) === '3 mm' && (await page.getAttribute('#print-base', 'min')) === '2' && (await page.getAttribute('#print-base', 'max')) === '10', 'the base is 3 mm unless chosen otherwise, from 2 to 10 mm');
+  await setBase(page, 5);
+  expect((await page.textContent('#base-out')) === '5 mm', 'the slider shows the base chosen');
+  // a frame around the model: the title stands on its front side
+  await page.check('#print-frame');
+  await page.locator('#print-base').scrollIntoViewIfNeeded();
+  await shot(page, '06m-frame-base-option');
+  const framed = await printFile('06m-framed.stl');
+  const framedMsg = await page.textContent('#share-msg');
+  expect(
+    Math.abs(framed.size[0] - 106) < 0.01 && framed.size[1] > 110 && Math.abs(framed.hi[1] - 53) < 0.01 && Math.abs(framed.lo[2] + 5) < 1e-4 && openEdges(framed) === 0,
+    `the framed print is 3 mm wider on every side, on the 5 mm base, and closed (${framed.size.map((v) => v.toFixed(2)).join(' × ')} mm, ${openEdges(framed)} open edges)`,
+  );
+  expect(/^Saved: 10 × 10 cm in a frame \(10\.6 × 1\d(\.\d)? cm in all\) at 1:20,000/.test(framedMsg), `the dialog gives the size with the frame (“${framedMsg.trim().slice(0, 70)}…”)`);
+  await page.uncheck('#print-ledge');
+  const rim = await printFile('06m-frame-only.stl');
+  expect(
+    Math.abs(rim.size[0] - 106) < 0.01 && Math.abs(rim.size[1] - 106) < 0.01 && openEdges(rim) === 0 && /^Saved: 10 × 10 cm in a frame \(10\.6 × 10\.6 cm in all\)/.test(await page.textContent('#share-msg')),
+    `without a title the frame is the same on all four sides (${rim.size.map((v) => v.toFixed(2)).join(' × ')} mm)`,
+  );
+  await page.check('#print-ledge');
+  // the same model for the screen: a GLB in colour
+  const [gdl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click('#glb-btn')]);
+  const gpath = join(out, '06n-model.glb');
+  await gdl.saveAs(gpath);
+  const glb = readFileSync(gpath);
+  const gjson = glb.readUInt32LE(12);
+  const gltf = JSON.parse(glb.toString('utf8', 20, 20 + gjson));
+  const gprims = gltf.meshes[0].primitives;
+  const gtris = gprims.reduce((a, p) => a + gltf.accessors[p.indices].count / 3, 0);
+  const gbox = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
+  for (const p of gprims) {
+    const a = gltf.accessors[p.attributes.POSITION];
+    for (let c = 0; c < 3; c++) {
+      gbox.lo[c] = Math.min(gbox.lo[c], a.min[c]);
+      gbox.hi[c] = Math.max(gbox.hi[c], a.max[c]);
+    }
+  }
+  expect(
+    gdl.suggestedFilename() === 'your-place-our-first-home-2km-10cm.glb' && glb.readUInt32LE(0) === 0x46546c67 && glb.readUInt32LE(4) === 2 && glb.readUInt32LE(8) === glb.length && glb.readUInt32LE(16) === 0x4e4f534a && glb.readUInt32LE(20 + gjson + 4) === 0x004e4942,
+    `the model downloads as a GLB (${gdl.suggestedFilename()}, ${(glb.length / 1048576).toFixed(1)} MB)`,
+  );
+  expect(
+    gltf.asset.version === '2.0' && /OpenStreetMap/.test(gltf.asset.copyright) && gltf.materials.map((m) => m.name).join() === 'ground,buildings and title,roads,water,parks and woods' && gtris > 50000,
+    `the GLB is in colour, a piece for each part, and carries the map data's credit (${gltf.materials.map((m) => m.name).join(', ')}; ${gtris} triangles)`,
+  );
+  expect(
+    Math.abs(gbox.hi[0] - gbox.lo[0] - 0.106) < 1e-5 && gbox.lo[1] === 0 && Math.abs(gbox.lo[2] + 0.053) < 1e-5,
+    `the GLB is the print in metres, y up, standing on the ground plane (${gbox.lo.map((v, c) => (gbox.hi[c] - v).toFixed(4)).join(' × ')} m)`,
+  );
+  expect(/^Saved: the model in colour, 10 × 10 cm in a frame/.test(await page.textContent('#share-msg')), 'the dialog confirms the GLB');
+  // tiles get no frame; one piece gets it back
+  await setTiles(2);
+  expect((await page.isDisabled('#print-frame')) && !(await page.isChecked('#print-frame')), 'a frame is for one piece: with tiles the tick is off');
+  await setTiles(1);
+  expect(!(await page.isDisabled('#print-frame')) && (await page.isChecked('#print-frame')), 'back in one piece, the frame is ticked again');
+  await page.uncheck('#print-frame');
+  await setBase(page, 3);
   await setTiles(8);
   expect((await page.textContent('#tiles-out')) === '8 × 8 tiles' && /^64 tiles, 80 × 80 cm in all · 1:2,500/.test(await page.textContent('#print-note')), `tiles go up to 8 × 8 (“${await page.textContent('#print-note')}”)`);
   await setTiles(2);
@@ -755,6 +844,10 @@ try {
   await shot(bm, '12b-bigger-map-folded');
   expect(!(await bm.isVisible('#series-start')), 'the bigger map is folded away until asked for');
   await bm.click('#series summary');
+  await bm.$eval('#print-base', (el) => {
+    el.value = '4';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   await bm.click('#series-start');
   await bm.waitForFunction(() => /ser=/.test(location.hash) && window.__yourPlace.stage === 'ready', null, { timeout: 120000 }).catch(() => undefined);
   const ser0 = await bm.evaluate(() => ({ s: window.__yourPlace.state().series, min: window.__yourPlace.stats()?.minElev }));
@@ -763,6 +856,7 @@ try {
     `starting a bigger map fixes the print size and a base below the ground around (base ${ser0.s?.ref} m, lowest here ${ser0.min?.toFixed?.(0)} m)`,
   );
   expect(await bm.isDisabled('#ex-range'), 'the terrain exaggeration is fixed for the bigger map');
+  expect(ser0.s?.base === 4 && /ser=[^&]*,4$/.test(await bm.evaluate(() => decodeURIComponent(location.hash))), `the bigger map keeps the base it began with, in its link (${await bm.evaluate(() => decodeURIComponent(location.hash).split('ser=')[1])})`);
   const printSquare = async (file) => {
     if (!(await bm.isVisible('#share-dialog'))) await bm.click('#share-btn');
     const [dl] = await Promise.all([bm.waitForEvent('download', { timeout: 120000 }), bm.click('#stl-btn')]);
@@ -785,6 +879,8 @@ try {
   };
   const sqA = await printSquare('12a-square-E0-N0.stl');
   expect((await bm.isDisabled('#print-ledge')) && !(await bm.isChecked('#print-ledge')), 'a square of a bigger map has no title strip');
+  expect((await bm.isDisabled('#print-frame')) && (await bm.isDisabled('#print-base')) && (await bm.textContent('#base-out')) === '4 mm', 'nor a frame, and its base is fixed');
+  expect(Math.abs(stlBounds(sqA.data).lo[2] + 4) < 1e-4 && /on a 4 mm base/.test(await bm.textContent('#series-fixed')), `the square stands on the map's 4 mm base (“${await bm.textContent('#series-fixed')}”)`);
   await bm.click('#series-e');
   await bm.waitForFunction(() => window.__yourPlace.state().series?.i === 1 && window.__yourPlace.stage === 'ready', null, { timeout: 120000 }).catch(() => undefined);
   expect(/square E1 N0/.test(await bm.textContent('#place-meta')), `the next square says where it is (“${await bm.textContent('#place-meta')}”)`);
@@ -804,6 +900,7 @@ try {
   await waitStage(bm2, ['ready', 'error']);
   const back = await bm2.evaluate(() => window.__yourPlace.state());
   expect(back.series?.i === 1 && back.series?.ref === ser0.s.ref && Math.abs(back.center.lat - serCenter.lat) < 1e-9 && Math.abs(back.center.lon - serCenter.lon) < 1e-9, 'the link reopens the same square of the same bigger map');
+  expect(back.series?.base === 4, 'and its base');
   await bm2.close();
   // the whole map at once: 2 × 2 squares, built one after another into one ZIP
   if (!(await bm.isVisible('#share-dialog'))) await bm.click('#share-btn');
@@ -836,6 +933,7 @@ try {
   if (!(await bm.isVisible('#share-dialog'))) await bm.click('#share-btn');
   await bm.click('#series-stop');
   expect(!(await bm.evaluate(() => window.__yourPlace.state().series)) && !(await bm.isDisabled('#ex-range')) && !(await bm.isDisabled('#print-ledge')), 'leaving the bigger map frees the settings again');
+  expect(!(await bm.isDisabled('#print-base')) && !(await bm.isDisabled('#print-frame')), 'the base and the frame too');
   await bm.close();
 
   await desktop.close();

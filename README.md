@@ -38,7 +38,11 @@ works on your phone.**
   and roads can stand 0.4 mm above it or be cut 0.6 mm into it. Every exported shell is checked to be
   watertight. For multi-material printers, save it in colour instead: a 3MF already painted, by default
   1 ground, 2 buildings and title, 3 roads, 4 water; parks and woods are a part of their own, and each
-  part's filament can be changed (1 to 5). Level roads are painted flush.
+  part's filament can be changed (1 to 5). Level roads are painted flush. The ground can be told
+  apart by height, in 2 or 3 levels with a filament each. The base is 3 mm thick or what you choose
+  (2 to 10 mm), and a print in one piece can get a frame around it, with the title on its front side.
+  For the screen instead of the printer, the same model downloads in colour as a GLB, for 3D programs,
+  presentations and AR viewers.
 - **Go bigger, square by square:** "Make a bigger map from several squares" fixes the area, print
   size and terrain, and an arrow pad loads the square next door. Every square's print measures from
   one shared base, so the pieces meet exactly at the edges; "Download the whole map" saves 2 × 2 or
@@ -97,8 +101,8 @@ search ─▶ geocode (Photon / Nominatim)
 - `src/scene/` — rendering: terrain + plinth, merged building mesh, the draped map-layer texture,
   shader patches (contour lines, contact darkening), the viewer (camera, lights, controls, export).
 - `src/ui/` — search combobox, loading status, poster composition. `src/main.ts` wires it together.
-- `src/export/` — what leaves the app as a file: the print (STL, colour 3MF, tiles, roads, water) and
-  the street map of the map poster.
+- `src/export/` — what leaves the app as a file: the print (STL, colour 3MF, tiles, roads, water, the
+  title, the frame), the same model as a GLB, and the street map of the map poster.
 
 Design notes:
 
@@ -155,6 +159,23 @@ Design notes:
   corners are, else parks and woods where two are; buried undersides stay unpainted. Level roads are cut into the ground's top as sunken
   roads are, at no depth: their edges split the triangles, so the paint follows the road exactly. Sliced in PrusaSlicer 2.7 as a four-filament printer,
   every point of a test town well inside one colour came out on top in that filament.
+- **Levels of ground are cut, not only painted.** For the ground by height, the finished terrain
+  block is cut along the planes z = each level's height. Every triangle a plane crosses is split
+  there, and the point where an edge crosses a plane is computed from that edge's two ends alone,
+  lower end first, so the triangles on both sides of the edge get the very same point and the shell
+  stays closed without welding. Each piece then lies in one level and takes that level's part, the
+  side walls included; triangles the planes miss stay exactly as they were. The heights are equal
+  steps of the square's real relief (before water is sunk or parks are raised), a level is at least
+  0.6 mm high, and tiles are cut at the same heights, so the levels meet across the seams.
+- **The frame is one more closed shell.** A ring around the block, from the floor to 2 mm above the
+  lowest ground, reaching a nozzle's width (0.4 mm) into the block so the slicer joins the two. Where
+  the ground at the edge is higher, it rises out of the frame; where it is lower, the frame stands
+  above it. With a title, the ring's front side is as deep as the lines need and the letters stand on it.
+- **The GLB is the print, with normals.** The same triangles as the STL, in metres and y up, one
+  piece of the mesh and one plain material per part. Viewers shade by the normals they are given,
+  so each corner gets one: the average over the triangles around its point that lie within 30° of
+  its own triangle. The ground comes out smooth, as on screen, and walls, roofs and kerbs keep their
+  edges. Points are written once per normal, with triangles by index.
 - **A pitched roof is a height over the outline's bounding rectangle, not a skeleton.** The roof
   belongs to the smallest rectangle around the footprint: the ridge runs along its long side (gabled,
   hipped) or it has one apex (pyramid), at a pitch of 0.6 and at most half the building's height.
@@ -194,7 +215,7 @@ Design notes:
 ## Data and licences
 
 - Map data © OpenStreetMap contributors, ODbL. Attribution is shown in the app, on posters, in
-  the STL file header and in the 3MF's metadata; please keep “© OpenStreetMap contributors” next to anything you share.
+  the STL file header, in the 3MF's metadata and in the GLB (`asset.copyright`); please keep “© OpenStreetMap contributors” next to anything you share.
 - Vector tiles: [OpenFreeMap](https://openfreemap.org), schema © [OpenMapTiles](https://openmaptiles.org).
   Fallback map data: the [Overpass API](https://overpass-api.de).
 - Terrain: Mapzen terrain tiles on AWS Open Data — see the
@@ -246,7 +267,9 @@ building-mesh winding and exaggeration, pitched roofs (closed shells for odd out
 corrected buildings in the link, the street map poster (line weights by road class, drawing order,
 what is left out of large areas, the pinned building, titles in other scripts), URL state, and the STL export (every shell closed and
 outward-facing, volumes, binary format) and the colour 3MF (paint codes read back the way the
-slicers read them, closed by vertex index, which parts get which filament).
+slicers read them, closed by vertex index, which parts get which filament), the ground's levels
+(cut along the level lines, still closed, the same volume, tiles meeting at the seams), the frame and
+the chosen base, and the GLB (header and chunks, bounds, normals, colours, and that three.js's loader opens it).
 
 `npm run e2e` serves the build, answers Overpass and geocoding from a deterministic synthetic city
 (`e2e/fixtures/synthetic-city.mjs`), uses real terrain tiles, and drives search, every control,
@@ -254,7 +277,7 @@ keyboard camera, pinning a building (click, drag, share-link round-trip, "Centre
 height and roof of a building (raise, gabled, turn, a courtyard block stays flat, link round-trip),
 Shift-arrow and two-finger sliding, share link round-trip, poster download, the street map poster
 (preview colours, palettes, print size, the remembered choice), STL download (size and
-base checked; raised and sunken roads closed), the colour 3MF (painted, closed), a bigger map (two neighbouring squares meet at the seam, the link reopens the square, the whole map as STL and in colour), an Overpass outage with retry, a phone
+base checked; raised and sunken roads closed), the colour 3MF (painted, closed; the ground in two and three levels), a framed print on a thicker base, the GLB, a bigger map (two neighbouring squares meet at the seam, the link reopens the square, the whole map as STL and in colour), an Overpass outage with retry, a phone
 viewport, and dark mode with reduced motion. It fails on any console error.
 
 ## Licence

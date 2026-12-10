@@ -51,6 +51,16 @@ describe('a bigger map of squares side by side', () => {
     expect(decodeSeries('1,2,3')).toBeNull();
     expect(decodeSeries('48.7,9.1,0,0,180,385,15,120,1.5')).toBeNull(); // not a print size
     expect(decodeSeries('48.7,9.1,999,0,180,385,15,200,1.5')).toBeNull(); // too far
+    // a base other than the usual 3 mm travels in the link too; older links have none
+    expect(encodeSeries(s).split(',')).toHaveLength(9);
+    expect(decodeSeries(encodeSeries(s))!.base).toBeUndefined();
+    const thick = { ...s, base: 5 };
+    expect(encodeSeries(thick)).toBe(`${encodeSeries(s)},5`);
+    expect(decodeSeries(encodeSeries(thick))).toEqual(thick);
+    expect(decodeSeries(`${encodeSeries(s)},1`)).toBeNull(); // thinner than a print can be
+    expect(decodeSeries(`${encodeSeries(s)},11`)).toBeNull();
+    expect(decodeSeries(`${encodeSeries(s)},2.5`)).toBeNull();
+    expect(decodeSeries(`${encodeSeries(s)},5,1`)).toBeNull();
     const hash = encodeState({ ...DEFAULT_STATE, center: seriesCenter(s, 2000), size: 2000, exaggeration: 1.5, series: s });
     expect(hash).toContain('ser=');
     const back = decodeState(`#${hash}`);

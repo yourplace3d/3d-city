@@ -2,10 +2,11 @@
  * A bigger map made of squares side by side, for 3D prints that fit together at the edges.
  *
  * Every square in a series shares what decides its print: the area, the print size, the terrain
- * exaggeration, the terrain grid (points per side and the elevation tiles' zoom) and one base
- * height. Without a shared base, each square would start at its own lowest point and the seams
- * wouldn't meet. Squares sit on a grid around the first one: i squares east, j squares north,
- * all measured from the first square's centre, so no error builds up across a big map.
+ * exaggeration, the terrain grid (points per side and the elevation tiles' zoom), one base
+ * height and the thickness of the base under it. Without a shared base, each square would start at
+ * its own lowest point and the seams wouldn't meet. Squares sit on a grid around the first one: i
+ * squares east, j squares north, all measured from the first square's centre, so no error builds
+ * up across a big map.
  */
 
 import type { HeightGrid } from './terrain';
@@ -26,6 +27,8 @@ export interface Series {
   mm: number;
   /** terrain exaggeration */
   ex: number;
+  /** thickness of the base under the lowest ground (mm), where it is not the usual 3 */
+  base?: number;
 }
 
 /** How far a series may reach from its first square, in squares. */
@@ -52,7 +55,7 @@ export function withReference(grid: HeightGrid, ref: number): HeightGrid {
   return { ...grid, elev, min: ref, max: Math.max(grid.max, ref) };
 }
 
-/** "48.77650,9.17720,1,0,230,385,15,200,1.5" */
+/** "48.77650,9.17720,1,0,230,385,15,200,1.5", and ",5" after it for a 5 mm base */
 export function encodeSeries(s: Series): string {
   return [
     round(s.origin.lat, 5).toFixed(5),
@@ -64,19 +67,22 @@ export function encodeSeries(s: Series): string {
     s.z,
     s.mm,
     round(s.ex, 1),
+    ...(s.base === undefined ? [] : [s.base]),
   ].join(',');
 }
 
 export function decodeSeries(raw: string | null | undefined): Series | null {
   if (!raw) return null;
   const v = raw.split(',').map(Number);
-  if (v.length !== 9 || !v.every(Number.isFinite)) return null;
-  const [lat, lon, i, j, ref, n, z, mm, ex] = v;
+  if ((v.length !== 9 && v.length !== 10) || !v.every(Number.isFinite)) return null;
+  const [lat, lon, i, j, ref, n, z, mm, ex, base] = v;
   const whole = (x: number) => Number.isInteger(x);
   if (Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;
   if (!whole(i) || !whole(j) || Math.abs(i) > SERIES_REACH || Math.abs(j) > SERIES_REACH) return null;
   if (ref < -500 || ref > 9000) return null;
   if (!whole(n) || n < 33 || n > 1025 || !whole(z) || z < 1 || z > 15) return null;
   if (![100, 150, 200].includes(mm) || ex < 1 || ex > 5) return null;
-  return { origin: { lat, lon }, i, j, ref, n, z, mm, ex };
+  // links from before the base could be chosen have none: the usual 3 mm
+  if (base !== undefined && (!whole(base) || base < 2 || base > 10)) return null;
+  return { origin: { lat, lon }, i, j, ref, n, z, mm, ex, ...(base === undefined ? {} : { base }) };
 }
