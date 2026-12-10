@@ -1132,8 +1132,8 @@ try {
   const coloursAt = () => gp.evaluate((sp) => Object.fromEntries(Object.entries(sp).map(([k, at]) => [k, window.__yourPlace.groundAt(at.e, at.n)])), spots);
   const same = (a, b) => !!a && a.every((v, k) => v === b[k]);
   expect(Object.keys(spots).length === 4, `the map picture has open ground, a road, water and a park to compare (${Object.keys(spots).join(', ')})`);
-  /** The 3D poster as saved, and how green its picture is on average (green less red over a grid of its pixels). */
-  const posterGreen = async (name) => {
+  /** The 3D poster as saved, and its picture as a grid of 240 × 240 colours (red, green, blue, alpha in turn). */
+  const posterPicture = async (name) => {
     await gp.click('#share-btn');
     await gp.waitForSelector('#share-dialog[open]');
     const [dl] = await Promise.all([gp.waitForEvent('download', { timeout: 120000 }), gp.click('#poster-btn')]);
@@ -1148,14 +1148,11 @@ try {
       c.height = 240;
       const ctx = c.getContext('2d');
       ctx.drawImage(bmp, 0, 0, bmp.width, bmp.width, 0, 0, 240, 240);
-      const d = ctx.getImageData(0, 0, 240, 240).data;
-      let sum = 0;
-      for (let k = 0; k < d.length; k += 4) sum += d[k + 1] - d[k];
-      return sum / (d.length / 4);
+      return Array.from(ctx.getImageData(0, 0, 240, 240).data);
     }, readFileSync(file).toString('base64'));
   };
   await shot(gp, '14a-ground-plain');
-  const plainPosterGreen = await posterGreen('14a-poster-plain.png');
+  const plainPoster = await posterPicture('14a-poster-plain.png');
 
   // Landscape, from the Ground control
   await gp.click('#ground-group [data-value="landscape"]');
@@ -1178,8 +1175,18 @@ try {
   expect(!same(under, PLAIN.park) && lit.park.every((v, k) => Math.abs(v - mixed[k]) <= 2), `parks and woods cover 70 % of the ground's colours (${PLAIN.park} over ${under} → ${lit.park})`);
   await settle(gp, 600);
   await shot(gp, '14b-ground-landscape');
-  const landscapePosterGreen = await posterGreen('14b-poster-landscape.png');
-  expect(landscapePosterGreen - plainPosterGreen > 2, `the 3D poster takes the look with it (green less red: ${plainPosterGreen.toFixed(1)} plain, ${landscapePosterGreen.toFixed(1)} Landscape)`);
+  const landscapePoster = await posterPicture('14b-poster-landscape.png');
+  // same view, same place: what differs between the two posters is the ground. Most of the picture
+  // (buildings, roads, the background) keeps its colours; the ground between them changes.
+  let recoloured = 0;
+  for (let k = 0; k < plainPoster.length; k += 4)
+    if ([0, 1, 2].some((c) => Math.abs(plainPoster[k + c] - landscapePoster[k + c]) > 3)) recoloured += 1;
+  const posterShare = recoloured / (plainPoster.length / 4);
+  const posterColour = (d) => [0, 1, 2].map((c) => Math.round(d.reduce((sum, v, k) => (k % 4 === c ? sum + v : sum), 0) / (d.length / 4)));
+  expect(
+    posterShare > 0.15 && posterShare < 0.85,
+    `the 3D poster takes the look with it (${(posterShare * 100).toFixed(0)} % of its picture changes colour; on average ${posterColour(plainPoster)} plain, ${posterColour(landscapePoster)} Landscape)`,
+  );
 
   // the snow line: the slider's steps are metres, the last one is "No snow"; the link carries the choice
   const setSnow = (page, v) =>

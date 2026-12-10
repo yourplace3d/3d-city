@@ -17,7 +17,7 @@ works on your phone.**
   Postcode and county results land on their village, not in a field.
 - **See it in 3D:** any square from 300 m to 4 km around it, in 100 m steps, with terrain you can exaggerate (1×–5×) and contour lines.
   The ground is one plain colour, or with “Landscape” it takes the colours of a relief map from the place's
-  real heights: green-beige lowlands, olive, tan and grey-brown higher up, grey rock on steep faces, and snow
+  real heights: green-beige lowlands, a pale olive, tan and grey-brown higher up, grey rock on steep faces, and snow
   above a snow line you can move.
   Buildings stand at their mapped height; where none is mapped the app estimates it and says how many.
   Show them in white, grey, sand or dark, or coloured by height (yellow through magenta to indigo, never
@@ -243,7 +243,9 @@ you corrected; map data you loaded is cached on your device, and your correction
 - No level of detail yet; the 4 km area at full density can be heavy on older phones.
 - The Landscape look knows heights, not climate: a desert at 300 m gets the same soft green-beige as
   a meadow, and the snow line starts from the latitude alone (move it with the slider). Its lowest
-  setting is 1,000 m, above the real line in the far north and south.
+  setting is 1,000 m, above the real line in the far north and south. Parks and fields show less on
+  it than on the plain ground, least between about 600 and 1,800 m and for people who see red and
+  green alike; woods stay clear.
 
 ## Ideas for later
 

@@ -3,7 +3,7 @@
  *
  * For every point of the ground:
  *  - a colour by its height above sea level (a hypsometric tint: light green-beige in the lowlands,
- *    olive, tan and grey-brown higher up), so a town at 300 m and an alpine valley at 1,600 m differ;
+ *    a pale olive, tan and grey-brown higher up), so a town at 300 m and an alpine valley at 1,600 m differ;
  *  - bare rock where the ground is steep, by its real slope (never the exaggerated one);
  *  - snow above the snow line, less of it on steep faces;
  *  - and a little shading as if lit from the north-west, which follows the terrain exaggeration.
@@ -14,7 +14,9 @@
  *
  * The colours are muted and get darker with height (see TINTS), so the look does not rest on telling
  * green from red, and none of them is near the water's light blue. They are light on purpose: the
- * 3D view puts its own light and shadow on them, and darker ground turned heavy there.
+ * 3D view puts its own light and shadow on them, and darker ground turned heavy there. The middle
+ * heights lean to yellow rather than green: parks and woods are see-through on this ground, and on
+ * a greener one the parks of an alpine town could not be told from the ground around them.
  */
 
 import type { HeightGrid } from '../geo/terrain';
@@ -33,9 +35,9 @@ const hex = (h: string): Rgb => {
 export const TINTS: ReadonlyArray<readonly [number, Rgb]> = [
   [0, hex('#e9ead9')], // lowlands: soft green-beige
   [200, hex('#e1e5cf')],
-  [800, hex('#ccd3ae')], // olive
-  [1600, hex('#d7c3a2')], // warm tan
-  [2400, hex('#c2b7a9')], // grey-brown
+  [800, hex('#ded8bb')], // a pale olive, on the yellow side: parks and woods stay green on it
+  [1600, hex('#deccb3')], // warm tan
+  [2400, hex('#cfc3b7')], // grey-brown
 ];
 /** Bare rock, on steep ground. */
 export const ROCK: Rgb = hex('#b3afa8');
