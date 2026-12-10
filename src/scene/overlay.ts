@@ -2,6 +2,8 @@
  * Roads, water and green areas are painted into one canvas texture draped over
  * the terrain. Rasterising keeps them perfectly glued to the ground at any
  * exaggeration, costs no extra triangles, and makes toggling a layer a redraw.
+ *
+ * Under them lies the ground: one plain colour, or the Landscape picture (landscape.ts).
  */
 
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
@@ -34,6 +36,13 @@ const AREA_LAYER: Record<AreaKind, keyof Layers> = {
   water: 'water',
 };
 
+/**
+ * How much of the ground's Landscape colours parks, woods, fields and sand cover: 70 %, so the
+ * relief shows through them. Water and paved squares cover it fully.
+ */
+export const LAND_COVER_ON_LANDSCAPE = 0.7;
+const SEE_THROUGH: ReadonlySet<AreaKind> = new Set<AreaKind>(['farmland', 'green', 'forest', 'sand']);
+
 const ROAD_RANK: Record<LineKind, number> = {
   path: 0,
   service: 1,
@@ -52,6 +61,10 @@ export class Overlay {
   readonly canvas: HTMLCanvasElement;
   readonly texture: CanvasTexture;
   private seaLayer: HTMLCanvasElement | null = null;
+  /** the Landscape ground, ready to be drawn; null for the plain colour */
+  private groundLayer: HTMLCanvasElement | null = null;
+  /** one pixel to read colours from (colourAt) */
+  private probe: CanvasRenderingContext2D | null = null;
 
   constructor(readonly px: number) {
     this.canvas = document.createElement('canvas');
@@ -87,6 +100,43 @@ export class Overlay {
     this.seaLayer = c;
   }
 
+  /**
+   * The ground as a picture, in place of the plain colour: `px` × `px` pixels of red, green, blue,
+   * alpha, north at the top (paintLandscape). null brings the plain colour back. draw() shows it.
+   */
+  setGround(rgba: Uint8ClampedArray<ArrayBuffer> | null, px = 0): void {
+    if (!rgba) {
+      this.groundLayer = null;
+      return;
+    }
+    let c = this.groundLayer;
+    if (!c || c.width !== px) {
+      c = document.createElement('canvas');
+      c.width = px;
+      c.height = px;
+    }
+    c.getContext('2d')!.putImageData(new ImageData(rgba, px, px), 0, 0);
+    this.groundLayer = c;
+  }
+
+  /**
+   * The colour of the picture at a spot (metres from the centre), as drawn: red, green, blue. For
+   * checks. The pixel is copied to a canvas of its own and read there, so that reading does not
+   * change how the browser keeps the picture itself.
+   */
+  colourAt(e: number, n: number, sizeM: number): [number, number, number] {
+    const at = (m: number) => Math.min(this.px - 1, Math.max(0, Math.floor((m / sizeM + 0.5) * this.px)));
+    if (!this.probe) {
+      const c = document.createElement('canvas');
+      c.width = 1;
+      c.height = 1;
+      this.probe = c.getContext('2d', { willReadFrequently: true })!;
+    }
+    this.probe.drawImage(this.canvas, at(e), this.px - 1 - at(n), 1, 1, 0, 0, 1, 1);
+    const d = this.probe.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2]];
+  }
+
   draw(features: FeatureSet | null, sizeM: number, layers: Layers): void {
     const ctx = this.canvas.getContext('2d')!;
     const W = this.px;
@@ -95,6 +145,14 @@ export class Overlay {
     ctx.save();
     ctx.fillStyle = PALETTE.ground;
     ctx.fillRect(0, 0, W, W);
+    const landscape = this.groundLayer;
+    if (landscape) {
+      // the picture has a few pixels to each grid cell: plain smoothing brings it up to the map's
+      // size (the costlier kind looks the same here, and is slow where the canvas is drawn in software)
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'low';
+      ctx.drawImage(landscape, 0, 0, W, W);
+    }
     if (!features) {
       ctx.restore();
       this.texture.needsUpdate = true;
@@ -121,6 +179,7 @@ export class Overlay {
       const list = byKind.get(kind);
       if (!list) continue;
       ctx.fillStyle = PALETTE[kind];
+      ctx.globalAlpha = landscape && SEE_THROUGH.has(kind) ? LAND_COVER_ON_LANDSCAPE : 1;
       ctx.beginPath();
       for (const a of list) {
         for (const p of a.polys) {
@@ -132,6 +191,7 @@ export class Overlay {
       // overlapping areas of the same kind (a park on grass) stay filled; evenodd would punch them out
       ctx.fill('nonzero');
     }
+    ctx.globalAlpha = 1;
 
     const minW = 0.8 / s; // keep thin lines at least ~0.8 px wide
     if (layers.water) {

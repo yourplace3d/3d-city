@@ -16,6 +16,9 @@ works on your phone.**
 - **Search anything:** an address, a street, a village, a postcode or `lat, lon`, or use your location.
   Postcode and county results land on their village, not in a field.
 - **See it in 3D:** any square from 300 m to 4 km around it, in 100 m steps, with terrain you can exaggerate (1×–5×) and contour lines.
+  The ground is one plain colour, or with “Landscape” it takes the colours of a relief map from the place's
+  real heights: green-beige lowlands, olive, tan and grey-brown higher up, grey rock on steep faces, and snow
+  above a snow line you can move.
   Buildings stand at their mapped height; where none is mapped the app estimates it and says how many.
   Show them in white, grey, sand or dark, or coloured by height (yellow through magenta to indigo, never
   green or light blue, so they don't look like parks or water).
@@ -95,7 +98,8 @@ search ─▶ geocode (Photon / Nominatim)
 - `src/geo/` — data: projection, polygon utilities, terrain tiles, Overpass queries and parsing,
   the height rule, coastline sea fill, geocoding, an IndexedDB cache for Overpass responses.
 - `src/scene/` — rendering: terrain + plinth, merged building mesh, the draped map-layer texture,
-  shader patches (contour lines, contact darkening), the viewer (camera, lights, controls, export).
+  the Landscape ground under it (`landscape.ts`: colours from the height grid), shader patches
+  (contour lines, contact darkening), the viewer (camera, lights, controls, export).
 - `src/ui/` — search combobox, loading status, poster composition. `src/main.ts` wires it together.
 - `src/export/` — what leaves the app as a file: the print (STL, colour 3MF, tiles, roads, water) and
   the street map of the map poster.
@@ -107,6 +111,19 @@ Design notes:
   rebuilding geometry; contour lines are computed per fragment from the real elevation.
 - **Map layers are a texture, not geometry.** Rasterising roads/water/green into one canvas keeps
   them glued to the terrain at any exaggeration and costs no triangles; toggling a layer is a redraw.
+- **The Landscape ground is a picture of the heights, painted once.** For every pixel the height
+  grid gives a colour by metres above sea level (absolute, not stretched over each square), rock by
+  the real slope, snow above the snow line and less of it on steep faces, and a little shading from
+  the north-west for the exaggeration in use. It is drawn into the map-layer canvas in place of the
+  plain fill, under water, roads and the 70 % see-through parks and woods, so it costs no triangles
+  and the poster gets it for free. It is painted again only when the heights change (the sea is
+  levelled, roofs are taken out of the ground), when the snow line moves, and once the exaggeration
+  slider rests. Painting takes 0.03–0.1 s for 1024 × 1024 px (phones, and squares up to 2.5 km) and
+  0.1–0.25 s for the largest picture, 1536 × 1536 px, in the browser test; with the processor slowed
+  four times, up to 0.3 s and 1 s. The shading is gentle on purpose, 15 % at most
+  and none on slopes the light doesn't reach: the 3D view has its own sun in the same place, and a
+  full hillshade under it made steep slopes almost black. The colours get darker with height and
+  stay clear of the water's blue, so the look doesn't rest on telling green from red.
 - **The sea comes from coastlines, not elevation.** Terrain tiles report harbour water as ~0 m while
   polders sit below sea level, so elevation can't tell them apart. OSM coastlines (land on the left)
   are rasterised and the sea side flood-filled, then checked against the terrain before use.
@@ -224,6 +241,9 @@ you corrected; map data you loaded is cached on your device, and your correction
 - Terrain sea-floor values are clamped at −30 m until coastlines arrive; places far below sea level
   (Dead Sea, Death Valley) are flattened by that clamp.
 - No level of detail yet; the 4 km area at full density can be heavy on older phones.
+- The Landscape look knows heights, not climate: a desert at 300 m gets the same soft green-beige as
+  a meadow, and the snow line starts from the latitude alone (move it with the slider). Its lowest
+  setting is 1,000 m, above the real line in the far north and south.
 
 ## Ideas for later
 
@@ -244,7 +264,9 @@ you corrected; map data you loaded is cached on your device, and your correction
 OSM parsing (multipolygons, courtyards, building parts, clipping), the height rule, the sea fill,
 building-mesh winding and exaggeration, pitched roofs (closed shells for odd outlines, tiles, volumes),
 corrected buildings in the link, the street map poster (line weights by road class, drawing order,
-what is left out of large areas, the pinned building, titles in other scripts), URL state, and the STL export (every shell closed and
+what is left out of large areas, the pinned building, titles in other scripts), the Landscape ground (slope, colours by
+height, rock, the snow line by latitude, shading that never fights the view's light, the picture against
+its reference colour, the look in the link), URL state, and the STL export (every shell closed and
 outward-facing, volumes, binary format) and the colour 3MF (paint codes read back the way the
 slicers read them, closed by vertex index, which parts get which filament).
 
@@ -256,6 +278,10 @@ Shift-arrow and two-finger sliding, share link round-trip, poster download, the 
 (preview colours, palettes, print size, the remembered choice), STL download (size and
 base checked; raised and sunken roads closed), the colour 3MF (painted, closed), a bigger map (two neighbouring squares meet at the seam, the link reopens the square, the whole map as STL and in colour), an Overpass outage with retry, a phone
 viewport, and dark mode with reduced motion. It fails on any console error.
+
+The Landscape ground has a part of its own there: the switch, the link, the snow line and its slider,
+see-through parks, roads and water as before, the 3D poster, a 4 km mountain square with the time
+painting takes, and the coast.
 
 ## Licence
 

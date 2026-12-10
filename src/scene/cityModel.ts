@@ -12,7 +12,7 @@ import { roofFrame, type RoofChoice } from '../geo/roof';
 import { computeSeaMask, isSea, seaMaskFromPolygons, seaShare, type SeaMask } from '../geo/sea';
 import { contourInterval, sampleGrid, type HeightGrid } from '../geo/terrain';
 import { measureGround, removeRoofBumps, type RoofBumpResult } from '../geo/surface';
-import type { BuildingStyle, Layers } from '../state';
+import type { BuildingStyle, GroundLook, Layers } from '../state';
 import {
   applyBuildingStyle,
   buildBuildings,
@@ -28,6 +28,7 @@ import type { PrintBuilding } from '../export/stl';
 import type { PrintRoad } from '../export/roads';
 import type { MapSheet } from '../export/streetMap';
 import { areaMask, waterMask } from '../export/water';
+import { landscapePixels, paintLandscape } from './landscape';
 import { Overlay } from './overlay';
 import { TerrainModel } from './terrainMesh';
 
@@ -40,6 +41,17 @@ export interface ModelStats {
   contourInterval: number;
   /** share of the square that is sea (from coastlines) */
   seaShare: number;
+}
+
+/** The ground's look as shown, and what painting it cost: for the browser test and for measuring. */
+export interface GroundInfo {
+  look: GroundLook;
+  /** where the snow begins (m above sea level); null for none */
+  snowline: number | null;
+  /** the Landscape picture: pixels per side, how often it was painted, and how long the last time took (ms) */
+  px: number;
+  paints: number;
+  paintMs: number;
 }
 
 /** Where a tap landed, in metres from the centre; `building` when it hit one. */
@@ -108,6 +120,10 @@ export class CityModel {
   private style: BuildingStyle = 'white';
   private seaFraction = 0;
   private layers: Layers = { roads: true, water: true, green: true };
+  private groundLook: GroundLook = 'plain';
+  /** where the snow begins in the Landscape look (m above sea level); null for none */
+  private snowline: number | null = null;
+  private groundPaint = { px: 0, paints: 0, paintMs: 0 };
 
   constructor(
     readonly grid: HeightGrid,
@@ -163,6 +179,8 @@ export class CityModel {
     if (this.roofBumps.lowered) {
       this.uniforms.uInterval.value = contourInterval(this.grid.max - this.grid.min);
       this.setExaggeration(this.exaggeration);
+      // the ground under those buildings is lower now: its Landscape colours follow
+      if (this.groundLook === 'landscape') this.refreshGround();
     }
     this.mapSpecs = specs;
     this.mapBounds = new Float32Array(specs.length * 4);
@@ -358,8 +376,48 @@ export class CityModel {
     if (sea) {
       this.seaFraction = seaShare(sea);
       this.flattenSea(sea);
+      // the sea is level now: no shading on waves the elevation data had
+      this.paintGround();
     }
     this.overlay.draw(features, this.grid.sizeM, this.layers);
+  }
+
+  /**
+   * The ground's look: 'plain' for the one colour, or 'landscape' for the colours of a relief
+   * map, with snow from `snowline` up (metres above sea level; null for no snow).
+   */
+  setGround(look: GroundLook, snowline: number | null): void {
+    this.groundLook = look;
+    this.snowline = snowline;
+    this.terrain.setWallTone(look);
+    this.refreshGround();
+  }
+
+  /**
+   * Paint the ground again and show it. The Landscape picture is made from the heights and shaded
+   * for the exaggeration, so it is painted again when the heights change (here) and once the
+   * exaggeration slider rests (main.ts): not on every step of the slider.
+   */
+  refreshGround(): void {
+    this.paintGround();
+    this.overlay.draw(this.features, this.grid.sizeM, this.layers);
+  }
+
+  private paintGround(): void {
+    if (this.groundLook !== 'landscape') return this.overlay.setGround(null);
+    const t0 = performance.now();
+    const px = landscapePixels(this.grid, this.overlay.px);
+    this.overlay.setGround(paintLandscape(this.grid, px, { exaggeration: this.exaggeration, snowline: this.snowline }), px);
+    this.groundPaint = { px, paints: this.groundPaint.paints + 1, paintMs: performance.now() - t0 };
+  }
+
+  groundInfo(): GroundInfo {
+    return { look: this.groundLook, snowline: this.snowline, ...this.groundPaint };
+  }
+
+  /** The colour of the ground picture at a spot (metres from the centre), map layers included: red, green, blue. */
+  groundColourAt(e: number, n: number): [number, number, number] {
+    return this.overlay.colourAt(e, n, this.grid.sizeM);
   }
 
   setExaggeration(ex: number): void {

@@ -6,7 +6,11 @@
 
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, type IUniform, type Texture } from 'three';
 import type { HeightGrid } from '../geo/terrain';
+import type { GroundLook } from '../state';
 import { patchElevationMaterial, type ElevationUniforms } from './materials';
+
+/** The plinth's walls: a warm model-maker's beige, and under the Landscape colours a little cooler and darker. */
+export const WALL_COLOUR: Record<GroundLook, string> = { plain: '#c2b49e', landscape: '#b3ab9f' };
 
 export class TerrainModel {
   readonly group = new Group();
@@ -113,7 +117,7 @@ export class TerrainModel {
     wallGeo.setAttribute('position', new BufferAttribute(wPos, 3));
     wallGeo.setAttribute('normal', new BufferAttribute(wNorm, 3));
     wallGeo.setIndex(new BufferAttribute(wIdx, 1));
-    const wallMat = new MeshStandardMaterial({ color: '#c2b49e', roughness: 1, metalness: 0 });
+    const wallMat = new MeshStandardMaterial({ color: WALL_COLOUR.plain, roughness: 1, metalness: 0 });
     patchElevationMaterial(wallMat, uniforms, { contour: { value: 0.55 } });
     this.walls = new Mesh(wallGeo, wallMat);
     this.walls.castShadow = true;
@@ -162,6 +166,11 @@ export class TerrainModel {
     }
     wPos.needsUpdate = true;
     this.walls.geometry.computeBoundingSphere();
+  }
+
+  /** The walls take the tone that goes with the ground's look. */
+  setWallTone(look: GroundLook): void {
+    this.walls.material.color.set(WALL_COLOUR[look]);
   }
 
   dispose(): void {

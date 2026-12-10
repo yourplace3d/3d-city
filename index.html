@@ -206,6 +206,21 @@
           </div>
 
           <div class="control">
+            <div class="control-label"><span id="ground-label" data-t="groundLook">Ground</span></div>
+            <div class="segmented" role="radiogroup" aria-labelledby="ground-label" id="ground-group">
+              <button type="button" role="radio" data-value="plain" aria-checked="true"><span data-t="groundStyle.plain">Plain</span></button>
+              <button type="button" role="radio" data-value="landscape" aria-checked="false" tabindex="-1"><span data-t="groundStyle.landscape">Landscape</span></button>
+            </div>
+            <div class="snow-control" id="snow-control" hidden>
+              <div class="control-label">
+                <label for="snow-range" data-t="snowline">Snow line</label>
+                <output id="snow-out" for="snow-range">3,000 m</output>
+              </div>
+              <input type="range" id="snow-range" min="1000" max="6100" step="100" value="3000" />
+            </div>
+          </div>
+
+          <div class="control">
             <div class="control-label"><span id="style-label" data-t="buildings">Buildings</span></div>
             <div class="segmented swatches" role="radiogroup" aria-labelledby="style-label" id="style-group">
               <button type="button" role="radio" data-value="white" aria-checked="true"><span class="style-swatch" aria-hidden="true"></span><span data-t="style.white">White</span></button>

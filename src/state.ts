@@ -6,10 +6,19 @@
 import { decodeFixes, encodeFixes, type Fix } from './fixes';
 import { round, type LngLat } from './geo/projection';
 import { decodeSeries, encodeSeries, seriesCenter, type Series } from './geo/series';
+import { SNOWLINE_MAX, SNOWLINE_MIN, SNOWLINE_STEP } from './scene/landscape';
 
 /** Building colours: one colour for all, or coloured by height ('ramp'). */
 export const BUILDING_STYLES = ['white', 'grey', 'sand', 'dark', 'ramp'] as const;
 export type BuildingStyle = (typeof BUILDING_STYLES)[number];
+/** The ground: one plain colour, or 'landscape': coloured by height, with rock, snow and shading. */
+export const GROUND_LOOKS = ['plain', 'landscape'] as const;
+export type GroundLook = (typeof GROUND_LOOKS)[number];
+/**
+ * Where the snow begins in the Landscape look: metres above sea level, or 'off' for no snow.
+ * null until one is chosen: then the latitude decides (defaultSnowline in scene/landscape.ts).
+ */
+export type Snowline = number | 'off' | null;
 /** The side of the square (m): 300 m to 4 km in 100 m steps. */
 export type AreaSize = number;
 export const AREA_MIN = 300;
@@ -42,6 +51,8 @@ export interface ViewState {
   exaggeration: number;
   contours: boolean;
   style: BuildingStyle;
+  ground: GroundLook;
+  snowline: Snowline;
   layers: Layers;
   camera: CameraState | null;
   /** where the user put the pin ("this one is ours"); null = at the centre */
@@ -58,6 +69,8 @@ export const DEFAULT_STATE: ViewState = {
   exaggeration: 1.5,
   contours: false,
   style: 'white',
+  ground: 'plain',
+  snowline: null,
   layers: { roads: true, water: true, green: true },
   camera: null,
   pin: null,
@@ -77,6 +90,11 @@ export function encodeState(s: ViewState): string {
   p.set('ex', round(s.exaggeration, 1).toString());
   if (s.contours) p.set('ct', '1');
   if (s.style !== 'white') p.set('st', s.style);
+  if (s.ground !== 'plain') {
+    p.set('gr', s.ground);
+    // the snow line only once one was chosen, and only where it shows
+    if (s.snowline != null) p.set('sn', String(s.snowline));
+  }
   const ly = `${s.layers.roads ? 'r' : ''}${s.layers.water ? 'w' : ''}${s.layers.green ? 'g' : ''}`;
   if (ly !== 'rwg') p.set('ly', ly || '-');
   if (s.camera) {
@@ -107,6 +125,10 @@ export function decodeState(raw: string, base: ViewState = DEFAULT_STATE): ViewS
   s.contours = p.get('ct') === '1';
   const st = p.get('st');
   s.style = BUILDING_STYLES.find((x) => x === st) ?? 'white';
+  // links from before the Landscape look have no key for it: they open as Plain
+  const gr = p.get('gr');
+  s.ground = GROUND_LOOKS.find((x) => x === gr) ?? 'plain';
+  s.snowline = decodeSnowline(p.get('sn'));
   const ly = p.get('ly');
   if (ly != null) s.layers = { roads: ly.includes('r'), water: ly.includes('w'), green: ly.includes('g') };
   const cam = p.get('cam')?.split(',').map(Number);
@@ -124,6 +146,14 @@ export function decodeState(raw: string, base: ViewState = DEFAULT_STATE): ViewS
     s.exaggeration = series.ex;
   }
   return s;
+}
+
+/** A snow line from a link: 'off', or metres put on the slider's steps; anything else leaves it to the latitude. */
+function decodeSnowline(raw: string | null): Snowline {
+  if (raw === 'off') return 'off';
+  const m = Number(raw);
+  if (!raw || !Number.isFinite(m)) return null;
+  return Math.min(SNOWLINE_MAX, Math.max(SNOWLINE_MIN, Math.round(m / SNOWLINE_STEP) * SNOWLINE_STEP));
 }
 
 function validLatLon(lat: number, lon: number): boolean {

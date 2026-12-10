@@ -837,6 +837,15 @@ input[type='range'] {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
+/* the snow line, under the ground's look when that is Landscape */
+.snow-control {
+  margin-top: 12px;
+}
+
+.snow-control[hidden] {
+  display: none;
+}
+
 /* building colours: a swatch over each name */
 .swatches button {
   display: flex;

@@ -1086,6 +1086,229 @@ try {
   await shot(ep, '12e-spanish');
   await esCtx.close();
 
+  // ---------------- the ground: Plain, or Landscape (relief colours, rock and snow)
+  const gctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce', acceptDownloads: true });
+  await routeAll(gctx);
+  const gp = await gctx.newPage();
+  watchConsole(gp, 'ground');
+  // a link from before the Landscape look: it has no key for the ground
+  await gp.goto(`${base}#lat=48.7765&lon=9.1772&km=2&ex=1.5`);
+  await waitStage(gp, ['ready', 'error']);
+  // the notes at the top (“shared with you”) are not what these pictures are about
+  const noNotes = (page) => page.addStyleTag({ content: '.notice { display: none !important; }' });
+  await noNotes(gp);
+  await still(gp);
+  const groundUi = () =>
+    gp.evaluate(() => {
+      const yp = window.__yourPlace;
+      const range = document.getElementById('snow-range');
+      return {
+        state: yp.state().ground,
+        snow: yp.state().snowline,
+        info: yp.ground(),
+        hash: location.hash,
+        checked: document.querySelector('#ground-group [aria-checked="true"]')?.dataset.value,
+        snowShown: !document.getElementById('snow-control').hidden,
+        snowValue: range.value,
+        snowOut: document.getElementById('snow-out').textContent,
+        snowSaid: range.getAttribute('aria-valuetext'),
+      };
+    });
+  const g0 = await groundUi();
+  expect(g0.state === 'plain' && g0.info.look === 'plain' && g0.info.paints === 0 && g0.checked === 'plain' && !g0.snowShown, 'an older link opens with the plain ground, and no snow line to set');
+  // spots on the map picture by what lies there: open ground, a road, water, a park (each well inside its area)
+  const PLAIN = { ground: [235, 230, 220], road: [251, 250, 246], water: [169, 197, 214], park: [203, 215, 182] };
+  const spots = await gp.evaluate((want) => {
+    const yp = window.__yourPlace;
+    const is = (e, n, rgb) => yp.groundAt(e, n).every((v, k) => v === rgb[k]);
+    const found = {};
+    const names = Object.keys(want);
+    for (let n = -880; n <= 880 && Object.keys(found).length < names.length; n += 40)
+      for (let e = -880; e <= 880; e += 40)
+        for (const name of names)
+          if (!found[name] && is(e, n, want[name]) && [[4, 0], [-4, 0], [0, 4], [0, -4]].every(([de, dn]) => is(e + de, n + dn, want[name]))) found[name] = { e, n };
+    return found;
+  }, PLAIN);
+  const coloursAt = () => gp.evaluate((sp) => Object.fromEntries(Object.entries(sp).map(([k, at]) => [k, window.__yourPlace.groundAt(at.e, at.n)])), spots);
+  const same = (a, b) => !!a && a.every((v, k) => v === b[k]);
+  expect(Object.keys(spots).length === 4, `the map picture has open ground, a road, water and a park to compare (${Object.keys(spots).join(', ')})`);
+  /** The 3D poster as saved, and how green its picture is on average (green less red over a grid of its pixels). */
+  const posterGreen = async (name) => {
+    await gp.click('#share-btn');
+    await gp.waitForSelector('#share-dialog[open]');
+    const [dl] = await Promise.all([gp.waitForEvent('download', { timeout: 120000 }), gp.click('#poster-btn')]);
+    const file = join(out, name);
+    await dl.saveAs(file);
+    await gp.keyboard.press('Escape');
+    return gp.evaluate(async (b64) => {
+      const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const c = document.createElement('canvas');
+      // the picture is the square on top; the title is below it
+      c.width = 240;
+      c.height = 240;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(bmp, 0, 0, bmp.width, bmp.width, 0, 0, 240, 240);
+      const d = ctx.getImageData(0, 0, 240, 240).data;
+      let sum = 0;
+      for (let k = 0; k < d.length; k += 4) sum += d[k + 1] - d[k];
+      return sum / (d.length / 4);
+    }, readFileSync(file).toString('base64'));
+  };
+  await shot(gp, '14a-ground-plain');
+  const plainPosterGreen = await posterGreen('14a-poster-plain.png');
+
+  // Landscape, from the Ground control
+  await gp.click('#ground-group [data-value="landscape"]');
+  await gp.waitForFunction(() => /gr=landscape/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const g1 = await groundUi();
+  expect(g1.state === 'landscape' && g1.info.look === 'landscape' && g1.info.paints === 1 && g1.checked === 'landscape', `the Ground control turns the Landscape look on (painted in ${Math.round(g1.info.paintMs)} ms at ${g1.info.px} px)`);
+  expect(/gr=landscape/.test(g1.hash) && !/sn=/.test(g1.hash), 'the link keeps the look, and no snow line until one is chosen');
+  expect(
+    g1.snowShown && g1.snowValue === '2600' && g1.snowOut === '2,600 m' && g1.snowSaid === '2,600 m' && g1.info.snowline === 2600 && g1.snow === null,
+    `the snow line shows with the Landscape look, where it usually lies at this latitude (“${g1.snowOut}”)`,
+  );
+  const lit = await coloursAt();
+  expect(!same(lit.ground, PLAIN.ground) && lit.ground[1] >= lit.ground[0] && Math.min(...lit.ground) > 150, `open ground takes the light green-beige of its height (${PLAIN.ground} → ${lit.ground})`);
+  expect(same(lit.road, PLAIN.road) && same(lit.water, PLAIN.water), 'roads and water are drawn as before, covering the ground fully');
+  // parks let the relief through: 70 % park, 30 % the ground under it (seen with the green layer off)
+  await gp.click('[data-layer="green"]');
+  const under = (await coloursAt()).park;
+  await gp.click('[data-layer="green"]');
+  const mixed = PLAIN.park.map((v, k) => 0.7 * v + 0.3 * under[k]);
+  expect(!same(under, PLAIN.park) && lit.park.every((v, k) => Math.abs(v - mixed[k]) <= 2), `parks and woods cover 70 % of the ground's colours (${PLAIN.park} over ${under} → ${lit.park})`);
+  await settle(gp, 600);
+  await shot(gp, '14b-ground-landscape');
+  const landscapePosterGreen = await posterGreen('14b-poster-landscape.png');
+  expect(landscapePosterGreen - plainPosterGreen > 2, `the 3D poster takes the look with it (green less red: ${plainPosterGreen.toFixed(1)} plain, ${landscapePosterGreen.toFixed(1)} Landscape)`);
+
+  // the snow line: the slider's steps are metres, the last one is "No snow"; the link carries the choice
+  const setSnow = (page, v) =>
+    page.$eval('#snow-range', (el, value) => {
+      el.value = String(value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, v);
+  await setSnow(gp, 1500);
+  await gp.waitForFunction(() => /sn=1500/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const g2 = await groundUi();
+  expect(
+    g2.snow === 1500 && g2.info.snowline === 1500 && g2.snowOut === '1,500 m' && /sn=1500/.test(g2.hash) && g2.info.paints === g1.info.paints + 1,
+    `moving the snow line repaints the ground and goes into the link (1,500 m; ${g2.info.paints - g1.info.paints} repaint since the look was turned on, layers and poster included)`,
+  );
+  await setSnow(gp, await gp.getAttribute('#snow-range', 'max'));
+  await gp.waitForFunction(() => /sn=off/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const g3 = await groundUi();
+  expect(g3.snow === 'off' && g3.info.snowline === null && g3.snowOut === 'No snow' && g3.snowSaid === 'No snow' && /sn=off/.test(g3.hash), 'the slider’s last step is “No snow”');
+
+  // the shading follows the exaggeration: painted once more when the slider rests, not on every step
+  await gp.$eval('#ex-range', (el) => {
+    for (const value of ['2', '2.5', '3']) {
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  await settle(gp, 900);
+  const g4 = await groundUi();
+  expect(g4.info.paints === g3.info.paints + 1, `after the exaggeration slider rests, the ground is shaded anew, once (${g4.info.paints - g3.info.paints} repaint for three steps)`);
+
+  // contour lines, building colours and the pin on the Landscape ground
+  await gp.click('#contour-switch');
+  await gp.click('#style-group [data-value="sand"]');
+  const house = await findBuilding(gp);
+  if (house) await gp.mouse.click(house.x, house.y);
+  await gp.waitForFunction(() => window.__yourPlace.pin()?.marked, null, { timeout: 5000 }).catch(() => undefined);
+  const g5 = await gp.evaluate(() => ({ contours: window.__yourPlace.state().contours, style: window.__yourPlace.state().style, pin: window.__yourPlace.pin()?.marked, look: window.__yourPlace.ground().look }));
+  expect(g5.contours && g5.style === 'sand' && g5.pin && g5.look === 'landscape', 'contour lines, building colours and the pin work on the Landscape ground');
+  await settle(gp, 600);
+  await shot(gp, '14c-landscape-contours-pin');
+
+  // the link brings the look reopened, with the snow line chosen
+  await gp.waitForFunction(() => /ct=1/.test(location.hash) && /st=sand/.test(location.hash) && /pin=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const groundLink = await gp.evaluate(() => location.href);
+  const gp2 = await gctx.newPage();
+  watchConsole(gp2, 'ground link');
+  await gp2.goto(groundLink);
+  await waitStage(gp2, ['ready', 'error']);
+  const reopened = await gp2.evaluate(() => ({ state: window.__yourPlace.state().ground, snow: window.__yourPlace.state().snowline, info: window.__yourPlace.ground(), checked: document.querySelector('#ground-group [aria-checked="true"]')?.dataset.value, snowOut: document.getElementById('snow-out').textContent, shown: !document.getElementById('snow-control').hidden }));
+  expect(reopened.state === 'landscape' && reopened.snow === 'off' && reopened.info.look === 'landscape' && reopened.info.snowline === null && reopened.checked === 'landscape' && reopened.shown && reopened.snowOut === 'No snow', 'a link with the Landscape look opens in it, with the snow line that was chosen');
+  await gp2.close();
+
+  // and reopened to Plain: the one colour again, and nothing of it left in the link
+  await gp.click('#ground-group [data-value="plain"]');
+  await gp.waitForFunction(() => !/gr=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const g6 = await groundUi();
+  expect(g6.state === 'plain' && g6.info.look === 'plain' && !g6.snowShown && !/gr=|sn=/.test(g6.hash) && same((await coloursAt()).ground, PLAIN.ground), 'reopened on Plain, the ground is its one colour again and the link says nothing about it');
+  await gp.close();
+
+  // a mountain, 4 km: snow above the line, less when the line goes up, none when it is off; and how long painting takes
+  const peak = await gctx.newPage();
+  watchConsole(peak, 'mountain');
+  await peak.goto(`${base}#lat=45.9766&lon=7.6585&km=4&ex=1&gr=landscape`);
+  const mt = await waitStage(peak, ['ready', 'error']);
+  await noNotes(peak);
+  await still(peak);
+  /** The share of the square that is snow: white, and neither grey rock nor the brown of high ground. */
+  const snowShare = () =>
+    peak.evaluate(() => {
+      let snow = 0;
+      let all = 0;
+      for (let n = -1900; n <= 1900; n += 100)
+        for (let e = -1900; e <= 1900; e += 100) {
+          const [r, g, b] = window.__yourPlace.groundAt(e, n);
+          all++;
+          if (r - b <= 8 && g >= 205) snow++;
+        }
+      return snow / all;
+    });
+  const m0 = await peak.evaluate(() => ({ info: window.__yourPlace.ground(), out: document.getElementById('snow-out').textContent }));
+  const snowDefault = await snowShare();
+  expect(mt.stage === 'ready' && mt.stats.maxElev > 4000 && m0.info.snowline === 2900 && m0.out === '2,900 m', `in the Alps the snow line begins at 2,900 m (ground ${Math.round(mt.stats.minElev)}–${Math.round(mt.stats.maxElev)} m)`);
+  await settle(peak, 1500);
+  await shot(peak, '14d-landscape-mountain');
+  await setSnow(peak, 4000);
+  await settle(peak, 400);
+  const snowHigh = await snowShare();
+  await setSnow(peak, await peak.getAttribute('#snow-range', 'max'));
+  await settle(peak, 400);
+  const snowOff = await snowShare();
+  expect(snowDefault > 0.2 && snowHigh > 0 && snowHigh < snowDefault * 0.5 && snowOff === 0, `snow lies above the line: ${(snowDefault * 100).toFixed(0)} % of the square from 2,900 m, ${(snowHigh * 100).toFixed(0)} % from 4,000 m, none when it is off`);
+  // the largest picture there is (4 km on a computer), also on a processor four times slower
+  const slowCpu = await gctx.newCDPSession(peak);
+  await slowCpu.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await setSnow(peak, 2900);
+  await settle(peak, 1500);
+  const slow = await peak.evaluate(() => window.__yourPlace.ground());
+  await slowCpu.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  expect(
+    m0.info.px === 1536 && m0.info.paintMs < 1000 && slow.paintMs < 2500,
+    `painting a 4 km square (${m0.info.px} px) takes ${Math.round(m0.info.paintMs)} ms, and ${Math.round(slow.paintMs)} ms on a processor four times slower`,
+  );
+  await peak.close();
+
+  // by the sea: the water covers the ground, and the ground is painted again once the sea is level
+  const cp = await gctx.newPage();
+  watchConsole(cp, 'landscape coast');
+  await cp.goto(`${base}#lat=38.7139&lon=-9.1365&km=2&ex=2&gr=landscape`);
+  const ct = await waitStage(cp, ['ready', 'error']);
+  await noNotes(cp);
+  // along a row in the sea and one in the town, both between the streets: how much is the water's own colour
+  const coast = await cp.evaluate((water) => {
+    const yp = window.__yourPlace;
+    const share = (n) => {
+      let hit = 0;
+      let all = 0;
+      for (let e = -900; e <= 900; e += 20, all++) if (yp.groundAt(e, n).every((v, k) => v === water[k])) hit++;
+      return hit / all;
+    };
+    return { info: yp.ground(), sea: share(-900), land: share(450), out: document.getElementById('snow-out').textContent };
+  }, PLAIN.water);
+  expect(
+    ct.stage === 'ready' && ct.stats.seaShare > 0.03 && coast.sea > 0.7 && coast.land < 0.1 && coast.info.paints >= 2,
+    `by the sea the water covers the Landscape ground, painted again once the sea is level (${coast.info.paints} paints; water's colour on ${(coast.sea * 100).toFixed(0)} % of a row in the sea and ${(coast.land * 100).toFixed(0)} % of one on land; snow line there ${coast.out})`,
+  );
+  await settle(cp, 1500);
+  await shot(cp, '14e-landscape-coast');
+  await gctx.close();
+
   // ---------------- dark mode, reduced motion
   const dark = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
   await routeAll(dark);

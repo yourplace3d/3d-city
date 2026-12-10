@@ -7,8 +7,9 @@ import { referenceHeight, SERIES_REACH, seriesCenter, squareLabel, withReference
 import { loadHeightGrid } from './geo/terrain';
 import { CityModel, type BuildingFix } from './scene/cityModel';
 import { BUILDING_COLOURS, HEIGHT_RAMP } from './scene/buildingsMesh';
+import { defaultSnowline, SNOWLINE_MAX, SNOWLINE_STEP } from './scene/landscape';
 import { isWebGL2Available, Viewer } from './scene/viewer';
-import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type Layers, type ViewState } from './state';
+import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type GroundLook, type Layers, type ViewState } from './state';
 import { FIX_HEIGHT_MAX, FIX_HEIGHT_MIN, fixesForSquare, makeFix, MAX_FIXES, sameFixes, storedFixes, storeFixes, type Fix } from './fixes';
 import type { RoofChoice } from './geo/roof';
 import { buildPrint, PRINT_BASE_MM, printScale, toBinaryStl, Triangles } from './export/stl';
@@ -81,6 +82,10 @@ const debug = {
   /** the building under the pin, as the height and roof controls see it */
   pinned: () => model?.pinnedBuilding() ?? null,
   buildingAt: (e: number, n: number) => model?.buildingAt([e, n]) ?? null,
+  /** the ground's look, and what painting the Landscape picture cost */
+  ground: () => model?.groundInfo() ?? null,
+  /** the colour of the ground picture at a spot (metres from the centre) */
+  groundAt: (e: number, n: number) => model?.groundColourAt(e, n) ?? null,
   pick: (x: number, y: number) => viewer.pick(x, y),
   /** used by tools/video to drive the camera frame by frame */
   setCamera: (c: Parameters<Viewer['setCameraState']>[0]) => viewer.setCameraState(c),
@@ -236,6 +241,8 @@ async function openPlace(p: Place, opts: { size?: AreaSize; ex?: number } = {}):
   if (opts.ex) state.exaggeration = opts.ex;
   state.pin = null;
   state.fixes = [];
+  // a snow line chosen for the last place says nothing about this one
+  state.snowline = null;
   syncControls();
   notice.hide();
   const token = ++pickToken;
@@ -295,6 +302,8 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
 
   state.center = center;
   state.camera = opts.camera ?? null;
+  // the snow line follows the latitude until one is chosen
+  syncSnow();
   // the buildings corrected here before: from the link, and from this device
   state.fixes = fixesForSquare(center, size, state.fixes, storedFixes());
   closeFix();
@@ -365,6 +374,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   next.setExaggeration(state.exaggeration);
   next.setContours(state.contours);
   next.setStyle(state.style);
+  next.setGround(state.ground, snowlineHere());
   next.setLayers(state.layers);
   next.setFixes(localFixes(center, state.fixes));
   applyPin(next);
@@ -775,6 +785,7 @@ function bindControls(): void {
 
   const ex = $<HTMLInputElement>('ex-range');
   let exFrame = 0;
+  let shadeTimer = 0;
   ex.addEventListener('input', () => {
     state.exaggeration = Number(ex.value);
     $('ex-out').textContent = `×${num(state.exaggeration, 1)}`;
@@ -786,6 +797,14 @@ function bindControls(): void {
       viewer.requestRender();
       scheduleHashWrite();
     });
+    // the Landscape ground is shaded for the exaggeration: painted again once the slider rests
+    window.clearTimeout(shadeTimer);
+    if (state.ground === 'landscape') {
+      shadeTimer = window.setTimeout(() => {
+        model?.refreshGround();
+        viewer.requestRender();
+      }, 160);
+    }
   });
 
   const sw = $('contour-switch');
@@ -795,6 +814,29 @@ function bindControls(): void {
     model?.setContours(state.contours);
     viewer.requestRender();
     scheduleHashWrite();
+  });
+
+  radioGroup('ground-group', (v) => {
+    state.ground = v as GroundLook;
+    syncSnow();
+    model?.setGround(state.ground, snowlineHere());
+    viewer.requestRender();
+    scheduleHashWrite();
+  });
+
+  // the snow line: the ground follows the slider, a frame at a time
+  const snow = $<HTMLInputElement>('snow-range');
+  let snowFrame = 0;
+  snow.addEventListener('input', () => {
+    const line = Number(snow.value);
+    state.snowline = line > SNOWLINE_MAX ? 'off' : line;
+    syncSnow();
+    cancelAnimationFrame(snowFrame);
+    snowFrame = requestAnimationFrame(() => {
+      model?.setGround(state.ground, snowlineHere());
+      viewer.requestRender();
+      scheduleHashWrite();
+    });
   });
 
   radioGroup('style-group', (v) => {
@@ -861,7 +903,7 @@ function syncControls(): void {
   $('contour-switch').setAttribute('aria-checked', String(state.contours));
   $<HTMLInputElement>('size-range').value = String(state.size);
   $('size-out').textContent = area(state.size);
-  for (const [id, value] of [['style-group', state.style]] as const) {
+  for (const [id, value] of [['style-group', state.style], ['ground-group', state.ground]] as const) {
     for (const b of $(id).querySelectorAll<HTMLButtonElement>('[role="radio"]')) {
       const on = b.dataset.value === value;
       b.setAttribute('aria-checked', String(on));
@@ -869,10 +911,32 @@ function syncControls(): void {
     }
   }
   $('legend').hidden = state.style !== 'ramp';
+  syncSnow();
   for (const chip of $('layers-group').querySelectorAll<HTMLButtonElement>('[data-layer]')) {
     chip.setAttribute('aria-pressed', String(state.layers[chip.dataset.layer as keyof Layers]));
   }
   updateMeta();
+}
+
+/**
+ * Where the snow begins in the Landscape look (m above sea level), or null for no snow: the line
+ * chosen with the slider, else the one usual at this latitude.
+ */
+function snowlineHere(): number | null {
+  if (state.snowline === 'off') return null;
+  return state.snowline ?? defaultSnowline(state.center?.lat ?? 45);
+}
+
+/** The snow line's slider: there in the Landscape look only, showing the line in use; its last step is "No snow". */
+function syncSnow(): void {
+  $('snow-control').hidden = state.ground !== 'landscape';
+  const line = snowlineHere();
+  const range = $<HTMLInputElement>('snow-range');
+  range.value = String(line ?? SNOWLINE_MAX + SNOWLINE_STEP);
+  const text = line == null ? t.noSnow : `${num(line)} m`;
+  $('snow-out').textContent = text;
+  // read out as shown, not as the slider's number
+  range.setAttribute('aria-valuetext', text);
 }
 
 function updateContourNote(): void {
