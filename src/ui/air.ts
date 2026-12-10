@@ -291,7 +291,7 @@ export class AirController {
       else if (s === 'none' && no2) text = t.airNoStreets;
       else if (s === 'none') {
         const near = this.sensors?.nearest;
-        text = near ? t.airNoSensors(distance(near.distanceM), ug(near.pm25)) : t.airNoSensorsNear;
+        text = near ? t.airNoSensors(distance(near.distanceM), reading(near.pm25)) : t.airNoSensorsNear;
       }
     }
     $('air-status').textContent = text;
