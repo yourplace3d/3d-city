@@ -1,17 +1,20 @@
 // "Who lives where, and what it costs": a short video of the Homes, Income and People layers for
-// r/dataisbeautiful. Freiburg's rents from the 2022 census; one square of Amsterdam three times (residents
-// counted per 100 m, home values and incomes, all from CBS in one tap); Midtown Manhattan from the JRC's
-// world estimate; then Hamburg's centre, the estimate against the census's count. The app as it looks,
-// with captions over it; frames are captured one by one and encoded with ffmpeg.
+// r/dataisbeautiful. One city per point, each with its own country's data: Freiburg's rents from the
+// 2022 census; Amsterdam's residents counted per 100 m (CBS, one tap); Rotterdam's home values (CBS, one
+// tap); Manhattan's incomes at East 96th Street (US census, a Census Reporter download); then Hamburg's
+// centre, the JRC's worldwide estimate against the census's count. The app as it looks, with captions over
+// it; frames are captured one by one and encoded with ffmpeg.
 //
-//   npm run build && node tools/video/people.mjs --zensus=<Zensus2022_Bevoelkerungszahl.zip>
+//   npm run build && node tools/video/people.mjs --zensus=<Zensus2022_Bevoelkerungszahl.zip> --acs=<zip>
 //        video-out/your-place-data-people-16x9.mp4 and -4x5.mp4 (then tools/video/music.mjs for the sound)
 //   node tools/video/people.mjs --format=16x9      one format
 //   node tools/video/people.mjs --preview          one picture per step, to check the framing
 //   node tools/video/people.mjs --only=hamburg     some scenes only (with --preview, say)
 //
-// Needs the map services, PDOK (CBS), the JRC's file on S3, Google Fonts, and the census's population
-// ZIP (18 MB, destatis.de), loaded into the app as a person would. The numbers in Hamburg's captions are
+// Needs the map services, PDOK (CBS), the JRC's file on S3, Google Fonts, and two files loaded into the app
+// as a person would: the census's population ZIP (18 MB, destatis.de) and Manhattan's median household
+// incomes per tract from Census Reporter (table B19013, GeoJSON):
+//   https://api.censusreporter.org/1.0/data/download/latest?table_ids=B19013&geo_ids=140|05000US36061&format=geojson The numbers in Hamburg's captions are
 // the cells whose middle is inside the 2 km square, worked out from the same files (estimate 47,348,
 // census 18,944; the census lists no square with fewer than three people).
 import { createRequire } from 'node:module';
@@ -30,6 +33,9 @@ const PREVIEW = args.includes('--preview');
 const ONLY = args.find((a) => a.startsWith('--only='))?.slice(7).split(',') ?? null;
 const FORMAT_ARG = args.find((a) => a.startsWith('--format='))?.slice(9).split(',') ?? null;
 const ZENSUS = args.find((a) => a.startsWith('--zensus='))?.slice(9) ?? null;
+const ACS = args.find((a) => a.startsWith('--acs='))?.slice(6) ?? null;
+/** files loaded into the app as a person would, and how to tell they're the source shown */
+const FILES = { zensus: { path: ZENSUS, name: 'Zensus2022', arg: '--zensus=<Zensus2022_Bevoelkerungszahl.zip>' }, acs: { path: ACS, name: 'B19013', arg: '--acs=<Census Reporter B19013 GeoJSON ZIP>' } };
 const SITE = process.env.SITE ?? 'yourplace3d.github.io/3dcitydata';
 
 const FORMATS = {
@@ -69,39 +75,42 @@ const SCENES = [
     cam: { az: [10, -34], tilt: [34, 46], dist: [1.02, 0.86] },
     steps: [
       {
-        seconds: 4.6,
+        seconds: 5,
         ...provider('people', 'nl-cbs-people'),
-        kicker: 'One square of Amsterdam',
+        kicker: 'Statistics Netherlands (CBS)',
         title: 'How many people live here',
-        sub: 'Residents per 100 m square, counted · CBS, 2023',
+        sub: 'Residents per 100 m square, counted · Amsterdam, 2023',
       },
+    ],
+  },
+  {
+    key: 'rotterdam',
+    // the south bank: Kop van Zuid's towers, Katendrecht, Afrikaanderwijk
+    hash: 'lat=51.9020&lon=4.4950&km=2&ex=1.5&dl=homes',
+    cam: { az: [-20, 8], tilt: [32, 45], dist: [1.0, 0.86] },
+    steps: [
       {
-        seconds: 4.6,
+        seconds: 5,
         ...provider('homes', 'nl-cbs-homes'),
-        kicker: 'One square of Amsterdam',
+        kicker: 'Statistics Netherlands (CBS)',
         title: 'What a home is worth',
-        sub: 'Average home value (WOZ) per neighbourhood · CBS',
-      },
-      {
-        seconds: 4.6,
-        ...provider('income', 'nl-cbs-income'),
-        kicker: 'One square of Amsterdam',
-        title: 'What people earn',
-        sub: 'Average income per earner, per district · CBS',
+        sub: 'Average home value (WOZ) per neighbourhood · Rotterdam’s south bank',
       },
     ],
   },
   {
     key: 'manhattan',
-    hash: 'lat=40.7580&lon=-73.9855&km=2&ex=1.5&dl=people',
-    cam: { az: [-28, -8], tilt: [36, 46], dist: [1.0, 0.86] },
+    // East 96th Street and Park Avenue: the Upper East Side, and East Harlem north of it; the pin in East Harlem
+    hash: 'lat=40.7851&lon=-73.9510&km=2&ex=1.5&dl=income&pin=40.78830,-73.94600',
+    cam: { az: [-10, 14], tilt: [34, 46], dist: [1.0, 0.86] },
     steps: [
       {
-        seconds: 5.5,
-        ...provider('people', 'world-ghs-pop'),
-        kicker: 'Anywhere on Earth, in one tap',
-        title: 'Where people live, and where they don’t',
-        sub: 'The EU’s estimate for 2025 (GHS-POP), per 100 m · Midtown Manhattan',
+        seconds: 6,
+        layer: 'income',
+        file: 'acs',
+        kicker: 'The US census',
+        title: 'What people earn, a few streets apart',
+        sub: 'Median household income per tract, 2020–24 · Upper East Side and East Harlem',
       },
     ],
   },
@@ -115,12 +124,12 @@ const SCENES = [
         ...provider('people', 'world-ghs-pop'),
         kicker: 'Hamburg’s centre · 2 × 2 km',
         title: 'The estimate: 47,000 people',
-        sub: 'Census counts spread over the buildings by their size, as seen from space',
+        sub: 'A worldwide estimate (GHS-POP): census counts spread over the buildings by their size',
       },
       {
         seconds: 5.4,
         layer: 'people',
-        zensus: true,
+        file: 'zensus',
         kicker: 'Hamburg’s centre · 2 × 2 km',
         title: 'The census counted 19,000',
         sub: 'Offices and shops look like homes from space · grey: fewer than 3 counted',
@@ -129,7 +138,9 @@ const SCENES = [
   },
 ].filter((s) => !ONLY || ONLY.includes(s.key));
 
-if (SCENES.some((s) => s.steps.some((p) => p.zensus)) && !(ZENSUS && existsSync(ZENSUS))) throw new Error('--zensus=<Zensus2022_Bevoelkerungszahl.zip> is needed for Hamburg');
+for (const [key, f] of Object.entries(FILES)) {
+  if (SCENES.some((s) => s.steps.some((p) => p.file === key)) && !(f.path && existsSync(f.path))) throw new Error(`${f.arg} is needed`);
+}
 
 // ------------------------------------------------------------------ static server for dist/
 
@@ -182,7 +193,7 @@ const overlay = `
     <div class="bg intro">
       <div class="kicker">Your Place · Data</div>
       <h1>Who lives where, and what it costs</h1>
-      <p>Rents, home values, incomes and people per 100 m square, from census and statistics offices, on 3D models of real cities.</p>
+      <p>Rents, home values, incomes and people, from census and statistics offices, on 3D models of real cities.</p>
     </div>
     <div class="bg end">
       ${icon}
@@ -191,7 +202,7 @@ const overlay = `
       <div class="free">Free · No sign-up · Your files never leave your browser</div>
       <div class="url">${esc(SITE)}</div>
       <div class="credits">Map data © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap · Terrain: Mapzen, AWS Terrain Tiles<br>
-        Zensus 2022, Statistische Ämter des Bundes und der Länder (dl-de/by-2-0) · CBS, via PDOK (CC BY 4.0) · GHS-POP R2023A, European Commission, JRC (CC BY 4.0)</div>
+        Zensus 2022, Statistische Ämter des Bundes und der Länder (dl-de/by-2-0) · CBS, via PDOK (CC BY 4.0) · US Census Bureau, ACS 2020–2024, via Census Reporter · GHS-POP R2023A, European Commission, JRC (CC BY 4.0)</div>
     </div>
   </div>`;
 
@@ -202,19 +213,19 @@ const lerp = ([a, b], t) => a + (b - a) * t;
 const clamp = (v) => Math.max(0, Math.min(1, v));
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
-/** The step's layer on, with its values: the example, a source in one tap, or the census's file. */
+/** The step's layer on, with its values: the example, a source in one tap, or a file. */
 async function enter(page, step) {
   const layer = step.layer;
   const ready = () =>
     page.waitForFunction(
-      ({ layer, provider, zensus }) => {
+      ({ layer, provider, file }) => {
         const a = window.__yourPlace.areas(layer);
         if (!a || a.status !== 'ready' || !a.tinted) return false;
         if (provider) return a.source?.provider === provider;
-        if (zensus) return /Zensus2022/.test(a.source?.name ?? '');
+        if (file) return (a.source?.name ?? '').includes(file);
         return true;
       },
-      { layer, provider: step.provider ?? null, zensus: !!step.zensus },
+      { layer, provider: step.provider ?? null, file: step.file ? FILES[step.file].name : null },
       { timeout: 240000 },
     );
   await page.evaluate((layer) => {
@@ -227,8 +238,8 @@ async function enter(page, step) {
     await page.evaluate(({ layer, id }) => document.querySelector(`#${layer}-control [data-act="provider"][data-id="${id}"]`).click(), { layer, id: step.provider });
   } else if (step.demo && !info.source?.demo) {
     await page.evaluate((layer) => document.querySelector(`#${layer}-control [data-act="demo"]`).click(), layer);
-  } else if (step.zensus) {
-    await page.setInputFiles(`#${layer}-control input[type="file"]`, ZENSUS);
+  } else if (step.file) {
+    await page.setInputFiles(`#${layer}-control input[type="file"]`, FILES[step.file].path);
   }
   await ready();
   // the panel from its top: the layers, what the colours mean
