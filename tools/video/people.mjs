@@ -93,7 +93,8 @@ const SCENES = [
   },
   {
     key: 'manhattan',
-    hash: 'lat=40.7580&lon=-73.9855&km=2&ex=1.5&dl=people',
+    // the pin on a block of flats in Hell's Kitchen (about 480 estimated); Times Square's is 0
+    hash: 'lat=40.7580&lon=-73.9855&km=2&ex=1.5&dl=people&pin=40.76200,-73.99150',
     cam: { az: [-28, -8], tilt: [36, 46], dist: [1.0, 0.86] },
     steps: [
       {
