@@ -78,6 +78,11 @@
             one tap loads the European Commission’s estimate (GHS-POP, for 2025): census counts spread over the buildings by their size, as seen
             from satellites, so it can be too high where buildings hold offices or shops. Where a census publishes 100 m squares, the panel offers
             the count instead: CBS in the Netherlands in one tap, Germany’s 2022 census as a file to download and load.</li>
+          <li><strong>Noise:</strong> road traffic noise from the city’s strategic noise map, in five shades of purple from 55 dB to 75 dB and more,
+            averaged over a day, evening and night (Lden), with the share of the square at each level and the level at the pin. Hamburg and Berlin so far, from their 2022 maps.</li>
+          <li><strong>Air:</strong> fine dust (PM2.5) right now, anywhere, from the low-cost sensors people put up on balconies and in gardens
+            (Sensor.Community, the last 5 minutes); they aren’t official stations and read too high in fog. In Berlin also NO₂ per street:
+            the city’s model of the yearly mean along its main streets, for 2020 with a forecast for 2025, against the EU limit of 40 µg/m³.</li>
           <li><strong>Your route,</strong> over any layer: a run, a ride or a race from a GPX or TCX file, with its steepest climbs, a height profile and a replay at the recorded pace.</li>
         </ul>
         <h3>The model under the data</h3>
@@ -95,7 +100,7 @@
         <ul>
           <li>No account, no cookies, no tracking. The app runs in your browser.</li>
           <li>To see how much it is used, Your Place · Data counts a few things anonymously: the app opened, and which
-            layers are shown (steepness, traffic, public transport, homes, income, people). Each adds one to a single number
+            layers are shown (steepness, traffic, public transport, homes, income, people, noise, air). Each adds one to a single number
             for the day, kept in a small database (at Supabase, in Frankfurt). Nothing else is sent: no ID, nothing
             stored on your device, not the place, not what you typed and not a file you loaded, so nobody can be told
             apart. Like any request it comes from your internet address, which is not kept with the count.</li>
@@ -110,6 +115,9 @@
           <li>“Find timetables for this place” downloads the <a href="https://mobilitydatabase.org/">Mobility Database</a>’s whole list of timetables, the same for everyone, and picks those for your place on your device;
             loading one downloads it from the Mobility Database, which so learns which timetable you chose, not where you’re looking.</li>
           <li>“Load for this square” (Homes, Income and People in the Netherlands) asks the Dutch statistics office’s map server (PDOK) for the corners of the square shown; the other sources are links you open yourself.</li>
+          <li>With the Noise layer on in Hamburg or Berlin, the corners of the square shown go to that city’s noise map server, which returns the map as a picture.</li>
+          <li>With the Air layer on, the corners of the square shown (with 3 km around it) go to <a href="https://sensor.community/">Sensor.Community</a>’s server, which returns its sensors’ latest readings;
+            for NO₂ in Berlin they go to the Berlin environmental atlas’s map server.</li>
           <li>The People layer’s estimate is read straight from the European Commission’s file on Amazon Web Services: only the parts for the square shown, so that server learns which part of the world you are looking at.</li>
         </ul>
       </section>
@@ -124,7 +132,8 @@
         </p>
         <h3>Why is there no data for my city?</h3>
         <p>
-          Each layer needs open data for the place: steepness works anywhere, traffic counts are only Hamburg’s so far, and timetables and values per area
+          Each layer needs open data for the place: steepness and fine dust work anywhere (fine dust where people run sensors), traffic counts are only Hamburg’s so far,
+          noise maps only Hamburg’s and Berlin’s, NO₂ per street only Berlin’s, and timetables and values per area
           are published city by city and country by country. Where the panel knows no source, a file of your own works.
         </p>
         <h3>Which devices work?</h3>
@@ -152,6 +161,9 @@
           <li>Home values and incomes for the US: U.S. Census Bureau, American Community Survey, via <a href="https://censusreporter.org/">Census Reporter</a></li>
           <li>People per 100 m square, estimated: GHS-POP R2023A, European Commission, Joint Research Centre (JRC), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, from the <a href="https://human-settlement.emergency.copernicus.eu/">Global Human Settlement Layer</a></li>
           <li>People per 100 m square, counted: CBS, Kaart van 100 meter bij 100 meter met statistieken, via PDOK, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; Zensus 2022, Statistische Ämter des Bundes und der Länder, <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>, from which the Freiburg example is cut</li>
+          <li>Noise in Hamburg: Freie und Hansestadt Hamburg, Behörde für Umwelt, Klima, Energie und Agrarwirtschaft, strategic noise maps 2022, <a href="https://www.govdata.de/dl-de/zero-2-0">dl-de/zero-2-0</a></li>
+          <li>Noise and NO₂ per street in Berlin: Senatsverwaltung für Mobilität, Verkehr, Klimaschutz und Umwelt Berlin, <a href="https://www.berlin.de/umweltatlas/">Umweltatlas</a> (strategic noise maps 2022; traffic air pollution 2020/2025), <a href="https://www.govdata.de/dl-de/zero-2-0">dl-de/zero-2-0</a></li>
+          <li>Fine dust: <a href="https://sensor.community/">Sensor.Community</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></li>
         </ul>
         <p>
           Your Place · Data is open source under the MIT licence:

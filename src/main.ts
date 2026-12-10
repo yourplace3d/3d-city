@@ -7,7 +7,7 @@ import { loadHeightGrid } from './geo/terrain';
 import { CityModel } from './scene/cityModel';
 import { BUILDING_COLOURS, HEIGHT_RAMP } from './scene/buildingsMesh';
 import { isWebGL2Available, Viewer } from './scene/viewer';
-import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type DataLayerId, type Layers, type TrafficKind, type ViewState } from './state';
+import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type AirKind, type DataLayerId, type Layers, type TrafficKind, type ViewState } from './state';
 import { makePoster, posterFileName } from './ui/poster';
 import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
@@ -21,6 +21,8 @@ import { TransitController } from './ui/transit';
 import { bindQuickPlay } from './ui/quickPlay';
 import type { ClipSource } from './ui/clipSource';
 import { AreaController } from './ui/areas';
+import { NoiseController } from './ui/noise';
+import { AirController } from './ui/air';
 import type { AreaLayer } from './data/sources/areaProviders';
 import { area, direction, distance, num, t, translatePage } from './i18n';
 
@@ -85,6 +87,8 @@ const debug = {
   streets: () => model?.featureSet?.lines.filter((l) => !['rail', 'river', 'canal', 'stream'].includes(l.kind)).map((l) => ({ kind: l.kind, pts: l.pts })) ?? null,
   /** the Homes, Income and People layers */
   areas: (layer: AreaLayer) => ({ homes, income, people })[layer]?.debugInfo() ?? null,
+  noise: () => noise?.debugInfo() ?? null,
+  air: () => air?.debugInfo() ?? null,
 };
 (window as unknown as { __yourPlace: typeof debug }).__yourPlace = debug;
 
@@ -194,6 +198,31 @@ const homes = makeAreas('homes');
 const income = makeAreas('income');
 const people = makeAreas('people');
 
+/** Where the pin is on the model (metres E, N), for the layers that tell what's there. */
+const pinAt = (): [number, number] | null => {
+  const p = model?.pinInfo();
+  return p ? [p.e, p.n] : null;
+};
+/** Noise and Air: maps and readings the cities and citizens publish, loaded while the layer is on. */
+const openFor = (layer: DataLayerId) => (center: LngLat, size: number, label: string) => {
+  $<HTMLInputElement>('search-input').value = label;
+  if (state.data !== layer) setDataLayer(layer);
+  void openPlace({ label, detail: t.dataLayers[layer], center }, { size });
+};
+const noise = new NoiseController({ viewer, model: () => model, open: openFor('noise'), changed: () => describe(), pin: pinAt });
+const air = new AirController({
+  viewer,
+  model: () => model,
+  accent,
+  open: openFor('air'),
+  changed: () => {
+    state.air = air?.kind ?? state.air;
+    writeHash();
+    describe();
+  },
+  pin: pinAt,
+});
+
 renderLegend();
 syncControls();
 bindControls();
@@ -230,6 +259,7 @@ if (state.route && !route.openLink(state.route)) state.route = null;
 routeSquare = !!state.route;
 traffic.setKind(state.traffic);
 traffic.setSpread(state.spread);
+air.setKind(state.air);
 setDataLayer(state.data ?? 'steep');
 if (state.center) {
   void loadPlace(state.center, { camera: state.camera });
@@ -245,6 +275,7 @@ window.addEventListener('hashchange', () => {
   if (newRoute) routeSquare = true;
   traffic.setKind(next.traffic);
   traffic.setSpread(next.spread);
+  air.setKind(next.air);
   setDataLayer(next.data ?? state.data ?? 'steep');
   if (!samePlace(next.center, state.center) || next.size !== state.size) {
     state = next;
@@ -469,6 +500,8 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   homes?.attach(next, center);
   income?.attach(next, center);
   people?.attach(next, center);
+  noise?.attach(next, center);
+  air?.attach(next, center);
   updateContourNote();
   status.set('terrain', 'done');
   debug.stage = 'terrain';
@@ -559,6 +592,10 @@ function setDataLayer(layer: DataLayerId): void {
   homes?.set(layer === 'homes');
   income?.set(layer === 'income');
   people?.set(layer === 'people');
+  $('noise-control').hidden = layer !== 'noise';
+  noise?.set(layer === 'noise');
+  $('air-control').hidden = layer !== 'air';
+  air?.set(layer === 'air');
   syncSteep();
   // the route wears the steepness colours only on the steepness layer
   if (switched && route.visible) route.refresh();
@@ -632,6 +669,8 @@ function applyPin(m: CityModel): void {
   homes?.pinMoved();
   income?.pinMoved();
   people?.pinMoved();
+  noise?.pinMoved();
+  air?.pinMoved();
 }
 
 function placePin(m: CityModel): void {
@@ -664,6 +703,8 @@ function movePinTo(x: number, y: number): void {
   homes?.pinMoved();
   income?.pinMoved();
   people?.pinMoved();
+  noise?.pinMoved();
+  air?.pinMoved();
   viewer.requestRender();
   writeHash();
   notice.show(hit.building ? t.pinOnBuilding : t.pinOnSpot, [
@@ -834,6 +875,7 @@ function bindControls(): void {
 
   radioGroup('data-layer-group', (v) => setDataLayer(v as DataLayerId));
   radioGroup('traffic-kind-group', (v) => traffic.setKind(v as TrafficKind));
+  radioGroup('air-kind-group', (v) => air.setKind(v as AirKind));
 
   $('compass-btn').addEventListener('click', () => viewer.resetNorth());
   $('reset-btn').addEventListener('click', () => viewer.resetView());
@@ -929,7 +971,7 @@ function describe(): void {
   if (trafficLine) lines.push(trafficLine);
   const transitLine = transit?.describe();
   if (transitLine) lines.push(transitLine);
-  for (const a of [homes, income, people]) {
+  for (const a of [homes, income, people, noise, air]) {
     const line = a?.describe();
     if (line) lines.push(line);
   }
@@ -1030,7 +1072,7 @@ function bindShare(): void {
   });
 
   // third-party data on the model is credited on the image and the clip too
-  const dataCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? people?.credit() ?? undefined));
+  const dataCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? people?.credit() ?? noise?.credit() ?? air?.credit() ?? undefined));
 
   const posterBtn = $<HTMLButtonElement>('poster-btn');
   posterBtn.addEventListener('click', async () => {

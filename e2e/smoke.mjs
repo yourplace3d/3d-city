@@ -17,6 +17,7 @@ import { buildWorld, VILLAGE, RURAL, synthesize } from './fixtures/synthetic-cit
 import { dataAppChecks } from './data-checks.mjs';
 import { transitChecks } from './transit-checks.mjs';
 import { areaChecks } from './area-checks.mjs';
+import { environmentChecks } from './environment-checks.mjs';
 import { trafficAnswer } from './fixtures/traffic.mjs';
 
 const require = createRequire(import.meta.url);
@@ -225,7 +226,7 @@ try {
   watchConsole(page, 'desktop');
   await page.goto(base);
   await page.waitForSelector('#welcome', { state: 'visible' });
-  expect(/through data/.test(await page.textContent('#welcome-title')) && (await page.locator('.layer-card').count()) === 7, 'the start page is Your Place · Data’s, with its layers as cards');
+  expect(/through data/.test(await page.textContent('#welcome-title')) && (await page.locator('.layer-card').count()) === 9, 'the start page is Your Place · Data’s, with its layers as cards');
   const fitsDesktop = await landingFits(page);
   expect(fitsDesktop.ok, `the start page shows its title below the search bar and scrolls to its end (title at ${fitsDesktop.title} px, bar ends at ${fitsDesktop.bar})`);
   await shot(page, '01-landing-desktop');
@@ -720,6 +721,7 @@ try {
   await dataAppChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
   await transitChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
   await areaChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
+  await environmentChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
 
   // ---------------- dark mode, reduced motion
   const dark = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });

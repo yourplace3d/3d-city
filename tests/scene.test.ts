@@ -162,6 +162,16 @@ describe('view state URL', () => {
     expect(decodeState('#lat=53.55&lon=9.99&dl=traffic&sp=x').spread).toBe(300);
   });
 
+  it('carries the air layer’s view only on that layer, and leaves out fine dust (the default)', () => {
+    const base = { ...DEFAULT_STATE, center: { lat: 52.51, lon: 13.39 }, data: 'air' as const };
+    expect(encodeState(base)).not.toContain('ak=');
+    expect(encodeState({ ...base, air: 'no2' })).toContain('ak=no2');
+    expect(encodeState({ ...base, data: 'noise', air: 'no2' })).not.toContain('ak=');
+    expect(decodeState('#lat=52.51&lon=13.39&dl=air&ak=no2').air).toBe('no2');
+    expect(decodeState('#lat=52.51&lon=13.39&dl=air&ak=soot').air).toBe('pm25');
+    expect(decodeState('#lat=52.51&lon=13.39&dl=noise').data).toBe('noise');
+  });
+
   it('carries the building colour, and falls back to white for an unknown one', () => {
     const base = { ...DEFAULT_STATE, center: { lat: 1, lon: 2 } };
     for (const style of ['grey', 'sand', 'dark', 'ramp'] as const) {
