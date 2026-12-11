@@ -1164,10 +1164,15 @@ try {
   await gp.waitForFunction(() => /gr=landscape/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
   const g1 = await groundUi();
   expect(g1.state === 'landscape' && g1.info.look === 'landscape' && g1.info.paints === 1 && g1.checked === 'landscape', `the Ground control turns the Landscape look on (painted in ${Math.round(g1.info.paintMs)} ms at ${g1.info.px} px)`);
-  expect(/gr=landscape/.test(g1.hash) && !/sn=/.test(g1.hash), 'the link keeps the look, and no snow line until one is chosen');
+  expect(/gr=landscape/.test(g1.hash) && !/sn=/.test(g1.hash), 'the link keeps the look, and says nothing of snow');
+  // snow is for mountains: a town in the lowlands has no ground for it, and no snow line to set
+  const s1 = await gp.evaluate(() => {
+    const s = window.__yourPlace.snow();
+    return { ground: s.ground, lowest: s.lowest, line: s.line, top: Math.round(s.top), houses: s.houses.length };
+  });
   expect(
-    g1.snowShown && g1.snowValue === '2600' && g1.snowOut === '2,600 m' && g1.snowSaid === '2,600 m' && g1.info.snowline === 2600 && g1.snow === null,
-    `the snow line shows with the Landscape look, where it usually lies at this latitude (“${g1.snowOut}”)`,
+    !g1.snowShown && g1.info.snowline === null && g1.snow === null && !s1.ground && s1.line === null && s1.houses > 200 && s1.top < s1.lowest,
+    `a town in the lowlands has no snow and no snow line to set (${s1.houses} buildings; its highest ground lies at ${s1.top} m, the lowest snow line there is at ${s1.lowest} m)`,
   );
   const chipsLandscape = await chipColours();
   const lit = await coloursAt();
@@ -1199,23 +1204,9 @@ try {
     `the 3D poster takes the look with it (${(posterShare * 100).toFixed(0)} % of its picture changes colour; on average ${posterColour(plainPoster)} plain, ${posterColour(landscapePoster)} Landscape)`,
   );
 
-  // the snow line: the slider's steps are metres, the last one is "No snow"; the link carries the choice
-  const setSnow = (page, v) =>
-    page.$eval('#snow-range', (el, value) => {
-      el.value = String(value);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-    }, v);
-  await setSnow(gp, 1500);
-  await gp.waitForFunction(() => /sn=1500/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  // the green layer switched off and on, and the poster made: none of it paints the ground again
   const g2 = await groundUi();
-  expect(
-    g2.snow === 1500 && g2.info.snowline === 1500 && g2.snowOut === '1,500 m' && /sn=1500/.test(g2.hash) && g2.info.paints === g1.info.paints + 1,
-    `moving the snow line repaints the ground and goes into the link (1,500 m; ${g2.info.paints - g1.info.paints} repaint since the look was turned on, layers and poster included)`,
-  );
-  await setSnow(gp, await gp.getAttribute('#snow-range', 'max'));
-  await gp.waitForFunction(() => /sn=off/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
-  const g3 = await groundUi();
-  expect(g3.snow === 'off' && g3.info.snowline === null && g3.snowOut === 'No snow' && g3.snowSaid === 'No snow' && /sn=off/.test(g3.hash), 'the slider’s last step is “No snow”');
+  expect(g2.info.paints === g1.info.paints, `layers and the poster leave the ground's picture as it is (${g2.info.paints - g1.info.paints} repaints since the look was turned on)`);
 
   // the picture holds colours only: the exaggeration changes the shading in the 3D view, not the picture
   await gp.$eval('#ex-range', (el) => {
@@ -1226,7 +1217,7 @@ try {
   });
   await settle(gp, 900);
   const g4 = await groundUi();
-  expect(g4.info.paints === g3.info.paints, `the exaggeration slider does not repaint the ground (${g4.info.paints - g3.info.paints} repaints for three steps)`);
+  expect(g4.info.paints === g2.info.paints, `the exaggeration slider does not repaint the ground (${g4.info.paints - g2.info.paints} repaints for three steps)`);
 
   // contour lines, building colours and the pin on the Landscape ground
   await gp.click('#contour-switch');
@@ -1239,15 +1230,21 @@ try {
   await settle(gp, 600);
   await shot(gp, '14c-landscape-contours-pin');
 
-  // the link brings the look reopened, with the snow line chosen
+  // the link brings the look reopened. A snow line written into it by hand gives no snow here,
+  // where there is no ground for it, and leaves the link.
   await gp.waitForFunction(() => /ct=1/.test(location.hash) && /st=sand/.test(location.hash) && /pin=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
   const groundLink = await gp.evaluate(() => location.href);
   const gp2 = await gctx.newPage();
   watchConsole(gp2, 'ground link');
-  await gp2.goto(groundLink);
+  await gp2.goto(`${groundLink}&sn=1500`);
   await waitStage(gp2, ['ready', 'error']);
-  const reopened = await gp2.evaluate(() => ({ state: window.__yourPlace.state().ground, snow: window.__yourPlace.state().snowline, info: window.__yourPlace.ground(), checked: document.querySelector('#ground-group [aria-checked="true"]')?.dataset.value, snowOut: document.getElementById('snow-out').textContent, shown: !document.getElementById('snow-control').hidden }));
-  expect(reopened.state === 'landscape' && reopened.snow === 'off' && reopened.info.look === 'landscape' && reopened.info.snowline === null && reopened.checked === 'landscape' && reopened.shown && reopened.snowOut === 'No snow', 'a link with the Landscape look opens in it, with the snow line that was chosen');
+  await gp2.waitForFunction(() => !/sn=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const reopened = await gp2.evaluate(() => ({ state: window.__yourPlace.state().ground, snow: window.__yourPlace.state().snowline, info: window.__yourPlace.ground(), checked: document.querySelector('#ground-group [aria-checked="true"]')?.dataset.value, hash: location.hash, shown: !document.getElementById('snow-control').hidden }));
+  expect(reopened.state === 'landscape' && reopened.info.look === 'landscape' && reopened.checked === 'landscape' && /gr=landscape/.test(reopened.hash), 'a link with the Landscape look opens in it');
+  expect(
+    reopened.snow === null && reopened.info.snowline === null && !reopened.shown && !/sn=/.test(reopened.hash),
+    'a snow line written into the link of a lowland town (1,500 m) gives no snow there, and leaves the link',
+  );
   await gp2.close();
 
   // and reopened to Plain: the one colour again, and nothing of it left in the link
@@ -1268,30 +1265,70 @@ try {
   const mt = await waitStage(peak, ['ready', 'error']);
   await noNotes(peak);
   await still(peak);
-  /** The share of the square that is snow: white, and neither grey rock nor the brown of high ground. */
-  const snowShare = () =>
-    peak.evaluate(() => {
-      let snow = 0;
-      let all = 0;
-      for (let n = -1900; n <= 1900; n += 100)
-        for (let e = -1900; e <= 1900; e += 100) {
-          const [r, g, b] = window.__yourPlace.groundAt(e, n);
-          all++;
-          if (r - b <= 8 && g >= 205) snow++;
-        }
-      return snow / all;
+  /** White on the map picture: snow (and roads, where they are drawn), neither grey rock nor the brown of high ground. */
+  const isWhite = ([r, g, b]) => r - b <= 8 && g >= 205;
+  /** The share of the square that is white, out to `half` metres from the centre. */
+  const snowShare = async (page, half) => {
+    const colours = await page.evaluate((h) => {
+      const list = [];
+      for (let n = -h; n <= h; n += 100) for (let e = -h; e <= h; e += 100) list.push(window.__yourPlace.groundAt(e, n));
+      return list;
+    }, half);
+    return colours.filter(isWhite).length / colours.length;
+  };
+  const setSnow = (page, v) =>
+    page.$eval('#snow-range', (el, value) => {
+      el.value = String(value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, v);
+  /** The snow line as the panel shows it, and as the place has it. */
+  const snowUi = (page) =>
+    page.evaluate(() => {
+      const yp = window.__yourPlace;
+      const range = document.getElementById('snow-range');
+      const note = document.getElementById('snow-note');
+      const s = yp.snow();
+      return {
+        state: yp.state().snowline,
+        info: yp.ground(),
+        hash: location.hash,
+        shown: !document.getElementById('snow-control').hidden,
+        min: Number(range.min),
+        max: Number(range.max),
+        value: range.value,
+        out: document.getElementById('snow-out').textContent,
+        said: range.getAttribute('aria-valuetext'),
+        note: note.hidden ? '' : note.textContent,
+        start: s.start,
+        lowest: s.lowest,
+        line: s.line,
+        top: Math.round(s.top),
+        houses: s.houses,
+      };
     });
-  const m0 = await peak.evaluate(() => ({ info: window.__yourPlace.ground(), out: document.getElementById('snow-out').textContent }));
-  const snowDefault = await snowShare();
+  const m0 = await snowUi(peak);
+  const snowDefault = await snowShare(peak, 1900);
   expect(mt.stage === 'ready' && mt.stats.maxElev > 4000 && m0.info.snowline === 2900 && m0.out === '2,900 m', `in the Alps the snow line begins at 2,900 m (ground ${Math.round(mt.stats.minElev)}–${Math.round(mt.stats.maxElev)} m)`);
+  expect(
+    m0.shown && m0.value === '2900' && m0.said === '2,900 m' && m0.min === 1000 && m0.note === '' && m0.state === null && !/sn=/.test(m0.hash) && m0.houses.length < 20,
+    `on a mountain the snow line shows with the Landscape look, to be set from 1,000 m up (${m0.houses.length} buildings there); the link says nothing of it until one is chosen`,
+  );
   await settle(peak, 1500);
   await shot(peak, '14d-landscape-mountain');
+  // the slider's steps are metres, the last one is "No snow"; the link carries the choice
   await setSnow(peak, 4000);
-  await settle(peak, 400);
-  const snowHigh = await snowShare();
-  await setSnow(peak, await peak.getAttribute('#snow-range', 'max'));
-  await settle(peak, 400);
-  const snowOff = await snowShare();
+  await peak.waitForFunction(() => /sn=4000/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const m1 = await snowUi(peak);
+  const snowHigh = await snowShare(peak, 1900);
+  expect(
+    m1.state === 4000 && m1.info.snowline === 4000 && m1.out === '4,000 m' && /sn=4000/.test(m1.hash) && m1.info.paints === m0.info.paints + 1,
+    `moving the snow line repaints the ground and goes into the link (4,000 m; ${m1.info.paints - m0.info.paints} repaint)`,
+  );
+  await setSnow(peak, m1.max);
+  await peak.waitForFunction(() => /sn=off/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const m2 = await snowUi(peak);
+  const snowOff = await snowShare(peak, 1900);
+  expect(m2.state === 'off' && m2.info.snowline === null && m2.out === 'No snow' && m2.said === 'No snow' && /sn=off/.test(m2.hash), 'the slider’s last step is “No snow”');
   expect(snowDefault > 0.2 && snowHigh > 0 && snowHigh < snowDefault * 0.5 && snowOff === 0, `snow lies above the line: ${(snowDefault * 100).toFixed(0)} % of the square from 2,900 m, ${(snowHigh * 100).toFixed(0)} % from 4,000 m, none when it is off`);
   // the largest picture there is (4 km on a computer), also on a processor four times slower
   const slowCpu = await gctx.newCDPSession(peak);
@@ -1389,6 +1426,96 @@ try {
   await shot(peak, '14f-landscape-mountain-above');
   await peak.close();
 
+  // a village on the floor of a high valley, 2 km, the ground rising 800 m above it: snow for the
+  // slopes, never for the houses
+  const valley = await gctx.newPage();
+  watchConsole(valley, 'mountain village');
+  const VALLEY = 'lat=46.0207&lon=7.7491&km=2&ex=1&gr=landscape';
+  await valley.goto(`${base}#${VALLEY}`);
+  const valleyStage = await waitStage(valley, ['ready', 'error']);
+  await noNotes(valley);
+  await still(valley);
+  // without the roads, which are near-white themselves, white on the map picture is snow
+  await valley.click('[data-layer="roads"]');
+  const q0 = await snowUi(valley);
+  const heights = q0.houses.map((h) => h[2]).sort((a, b) => a - b);
+  // the rule: twenty houses within 100 m of height are a village; the line stays 150 m above its
+  // highest house, on the slider's next step
+  let villageTop = null;
+  for (let i = heights.length - 1; i >= 19 && villageTop == null; i--) if (heights[i] - heights[i - 19] <= 100) villageTop = heights[i];
+  const floor = Math.ceil((villageTop + 150) / 100) * 100;
+  const metres = (v) => `${v.toLocaleString('en-US')} m`;
+  expect(
+    valleyStage.stage === 'ready' && heights.length >= 20 && villageTop != null && q0.top > floor + 200 && q0.top < 2900 - 75,
+    `a village in a high valley: ${heights.length} buildings on ground from ${Math.round(heights[0])} to ${Math.round(heights.at(-1))} m, under ground up to ${q0.top} m`,
+  );
+  expect(
+    q0.shown && q0.value === '2900' && q0.out === '2,900 m' && q0.info.snowline === 2900 && q0.state === null && !/sn=/.test(q0.hash),
+    'there the snow line shows, and begins where it usually lies at this latitude',
+  );
+  expect(
+    q0.min === floor && q0.lowest === floor && floor < 2900,
+    `it cannot be set lower than ${metres(floor)}: 150 m above the village's highest houses (${Math.round(villageTop)} m), on the slider's next step`,
+  );
+  const snowAtStart = await snowShare(valley, 900);
+  expect(
+    q0.note === `Nothing here is that high: the highest ground is at ${metres(q0.top)}.` && snowAtStart === 0,
+    `while the line lies above all the ground nothing is white, and a note says why (“${q0.note}”)`,
+  );
+  // a line moved where no ground reaches it either: the link takes it, the ground is not painted again
+  await setSnow(valley, 2700);
+  await valley.waitForFunction(() => /sn=2700/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const q1 = await snowUi(valley);
+  expect(
+    q1.state === 2700 && q1.out === '2,700 m' && /sn=2700/.test(q1.hash) && q1.note !== '' && q1.info.paints === q0.info.paints,
+    `a line moved above all the ground goes into the link and paints nothing again (${q1.info.paints - q0.info.paints} repaints)`,
+  );
+  // down to the lowest step there is
+  await setSnow(valley, floor);
+  await valley.waitForFunction((f) => new RegExp(`sn=${f}(&|$)`).test(location.hash), floor, { timeout: 5000 }).catch(() => undefined);
+  const q2 = await snowUi(valley);
+  const snowAtFloor = await snowShare(valley, 900);
+  const underHouses = await valley.evaluate((spots) => spots.map(([e, n]) => window.__yourPlace.groundAt(e, n)), q0.houses);
+  const whiteHouses = underHouses.filter(isWhite).length;
+  // only a building on its own above the village could stand where the white begins
+  const mayBeWhite = heights.filter((h) => h > floor - 75).length;
+  expect(
+    q2.state === floor && q2.info.snowline === floor && q2.note === '' && q2.info.paints === q1.info.paints + 1 && snowAtFloor > 0.05 && whiteHouses <= mayBeWhite && mayBeWhite < 20,
+    `set as low as it goes (${q2.out}), snow covers ${(snowAtFloor * 100).toFixed(0)} % of the square and stays off the village: ${whiteHouses} of its ${heights.length} buildings stand on white`,
+  );
+  await settle(valley, 1200);
+  await shot(valley, '14g-landscape-village-snow');
+  // and not past it
+  await setSnow(valley, 1200);
+  await settle(valley, 600);
+  const q3 = await snowUi(valley);
+  expect(
+    q3.value === String(floor) && q3.state === floor && q3.info.snowline === floor && q3.out === metres(floor) && q3.info.paints === q2.info.paints,
+    `the slider does not go below that (asked for 1,200 m, it stays at ${q3.out})`,
+  );
+  await valley.close();
+
+  // a link with a snow line among the houses opens with the lowest there is, and says so
+  const valley2 = await gctx.newPage();
+  watchConsole(valley2, 'mountain village link');
+  await valley2.goto(`${base}#${VALLEY}&sn=1200`);
+  await waitStage(valley2, ['ready', 'error']);
+  await valley2.waitForFunction((f) => new RegExp(`sn=${f}(&|$)`).test(location.hash), floor, { timeout: 5000 }).catch(() => undefined);
+  const q4 = await snowUi(valley2);
+  expect(
+    q4.state === floor && q4.info.snowline === floor && q4.value === String(floor) && new RegExp(`sn=${floor}(&|$)`).test(q4.hash),
+    `a link with a snow line among the houses (1,200 m) opens with the lowest there is (${q4.out}), and the link follows`,
+  );
+  await valley2.close();
+  // and a link with "No snow" opens without snow, the slider there to bring it back
+  const valley3 = await gctx.newPage();
+  watchConsole(valley3, 'mountain village link, no snow');
+  await valley3.goto(`${base}#${VALLEY}&sn=off`);
+  await waitStage(valley3, ['ready', 'error']);
+  const q5 = await snowUi(valley3);
+  expect(q5.state === 'off' && q5.info.snowline === null && q5.shown && q5.out === 'No snow' && q5.min === floor && /sn=off/.test(q5.hash), 'a link with “No snow” opens without snow, and with the slider to bring it back');
+  await valley3.close();
+
   // by the sea: the water covers the ground, and the ground is painted again once the sea is level
   const cp = await gctx.newPage();
   watchConsole(cp, 'landscape coast');
@@ -1404,11 +1531,11 @@ try {
       for (let e = -900; e <= 900; e += 20, all++) if (yp.groundAt(e, n).every((v, k) => v === water[k])) hit++;
       return hit / all;
     };
-    return { info: yp.ground(), sea: share(-900), land: share(450), out: document.getElementById('snow-out').textContent };
+    return { info: yp.ground(), sea: share(-900), land: share(450), snowShown: !document.getElementById('snow-control').hidden };
   }, LANDSCAPE.water);
   expect(
-    ct.stage === 'ready' && ct.stats.seaShare > 0.03 && coast.sea > 0.7 && coast.land < 0.1 && coast.info.paints >= 2,
-    `by the sea the water covers the Landscape ground, painted again once the sea is level (${coast.info.paints} paints; water's colour on ${(coast.sea * 100).toFixed(0)} % of a row in the sea and ${(coast.land * 100).toFixed(0)} % of one on land; snow line there ${coast.out})`,
+    ct.stage === 'ready' && ct.stats.seaShare > 0.03 && coast.sea > 0.7 && coast.land < 0.1 && coast.info.paints >= 2 && !coast.snowShown && coast.info.snowline === null,
+    `by the sea the water covers the Landscape ground, painted again once the sea is level (${coast.info.paints} paints; water's colour on ${(coast.sea * 100).toFixed(0)} % of a row in the sea and ${(coast.land * 100).toFixed(0)} % of one on land; no snow line to set there)`,
   );
   await settle(cp, 1500);
   await shot(cp, '14e-landscape-coast');

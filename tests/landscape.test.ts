@@ -4,6 +4,7 @@ import {
   defaultSnowline,
   gradients,
   groundColour,
+  hasSnowGround,
   landscapePixels,
   LIGHT,
   paintLandscape,
@@ -17,10 +18,16 @@ import {
   SHADE_LIGHT_GAIN,
   slopeDegrees,
   SNOW,
+  SNOW_ABOVE_HOUSES_M,
+  SNOW_BAND_M,
   SNOWLINE_MAX,
   SNOWLINE_MIN,
   SNOWLINE_STEP,
+  snowRange,
   snowShare,
+  TOWN_BUILDINGS,
+  VILLAGE_BAND_M,
+  VILLAGE_BUILDINGS,
   tint,
   TINTS,
 } from '../src/scene/landscape';
@@ -242,6 +249,111 @@ describe('snow', () => {
     expect(defaultSnowline(0)).toBe(5000);
     expect(defaultSnowline(20)).toBe(5000);
     expect(defaultSnowline(78)).toBe(SNOWLINE_MIN);
+  });
+});
+
+describe('snow and houses', () => {
+  /** n houses on ground spread evenly from `low` to `high` */
+  const houses = (n: number, low: number, high: number): number[] => Array.from({ length: n }, (_, k) => low + ((high - low) * k) / Math.max(1, n - 1));
+  const ZERMATT = 46.02;
+  const STUTTGART = 48.78;
+  const FREE = SNOWLINE_MIN;
+
+  it('begins where the latitude puts it and can be set down to 1,000 m where there are no houses', () => {
+    expect(snowRange(ZERMATT, [])).toEqual({ start: 2900, lowest: FREE });
+    expect(snowRange(STUTTGART, [])).toEqual({ start: 2600, lowest: FREE });
+  });
+
+  it('lets huts and a summit station stand in snow: they are not a village', () => {
+    // a hut at 3,260 m and a bivouac at 4,003 m on a mountain whose snow begins at 2,900 m
+    expect(snowRange(ZERMATT, [3260, 4003])).toEqual({ start: 2900, lowest: FREE });
+    // fewer than a village's worth of buildings, below the snow and close together
+    expect(snowRange(ZERMATT, houses(VILLAGE_BUILDINGS - 1, 2000, 2050))).toEqual({ start: 2900, lowest: FREE });
+    // more of them, but strung out over a mountainside: never twenty within 100 m of height
+    expect(snowRange(ZERMATT, houses(60, 1900, 2800))).toEqual({ start: 2900, lowest: FREE });
+    // a summit station of thirty buildings at 2,950 m, where the snow begins at 2,800 m
+    expect(snowRange(47.42, houses(30, 2940, 2962))).toEqual({ start: 2800, lowest: FREE });
+    // and with a village far below it, only the village counts
+    expect(snowRange(47.42, [...houses(400, 960, 1050), ...houses(30, 2940, 2962)])).toEqual({ start: 2800, lowest: 1200 });
+  });
+
+  it('cannot be set down among the houses of a village', () => {
+    // a village from 1,600 to 1,750 m: the line stops 150 m above its highest house, on the slider's next step
+    const village = houses(1000, 1600, 1750);
+    const r = snowRange(ZERMATT, village);
+    expect(r).toEqual({ start: 2900, lowest: 1900 });
+    // at that line the white begins at least 75 m above every house
+    expect(r.lowest - SNOW_BAND_M / 2).toBeGreaterThanOrEqual(1750 + SNOW_ABOVE_HOUSES_M - SNOW_BAND_M / 2);
+    for (const h of village) expect(snowShare(h, 0, r.lowest)).toBe(0);
+    // a village is twenty houses at about the same height: this one counts, one house fewer does not
+    expect(snowRange(ZERMATT, houses(VILLAGE_BUILDINGS, 2050, 2050 + VILLAGE_BAND_M)).lowest).toBe(2300);
+    expect(snowRange(ZERMATT, houses(VILLAGE_BUILDINGS, 2050, 2050 + VILLAGE_BAND_M + 6)).lowest).toBe(FREE);
+  });
+
+  it('does not count a few huts above the village, and does count a hamlet', () => {
+    const village = houses(500, 1600, 1750);
+    const huts = [2300, 2580, 3100, 3260];
+    expect(snowRange(ZERMATT, [...village, ...huts])).toEqual(snowRange(ZERMATT, village));
+    // a hamlet of 25 houses from 2,050 to 2,150 m above it: the line stays clear of the hamlet too
+    const hamlet = houses(25, 2050, 2150);
+    const r = snowRange(ZERMATT, [...village, ...hamlet, ...huts]);
+    expect(r).toEqual({ start: 2900, lowest: 2300 });
+    for (const h of [...village, ...hamlet]) expect(snowShare(h, 0, r.lowest)).toBe(0);
+    // the upper edge of a town: houses thinning out up a slope count as far up as twenty stand within 100 m of height
+    const slope = [...houses(2000, 940, 1100), ...houses(60, 1100, 1400), ...houses(12, 1400, 1700)];
+    // sixty houses over 300 m are twenty in every 100 m: the edge is at 1,400 m; the twelve above are farms on their own
+    expect(snowRange(46.62, slope)).toEqual({ start: 2800, lowest: 1600 });
+  });
+
+  it('is on the slider’s steps, between the lowest and the highest line there is', () => {
+    for (const [lat, low, high, n] of [[46, 0, 30, 4000], [46, 1600, 1750, 800], [30, 4480, 4530, 3000], [-16.5, 3600, 4100, 9000], [69.6, 0, 120, 600], [46, 1845, 1850, 25], [80, 0, 900, 4000], [0, 5200, 5990, 4000]] as const) {
+      const r = snowRange(lat, houses(n, low, high));
+      for (const v of [r.start, r.lowest]) {
+        expect(v % SNOWLINE_STEP).toBe(0);
+        expect(v).toBeGreaterThanOrEqual(SNOWLINE_MIN);
+        expect(v).toBeLessThanOrEqual(SNOWLINE_MAX);
+      }
+      expect(r.lowest).toBeLessThanOrEqual(r.start);
+    }
+    // 150 m above 1,850 m is a step itself: 2,000 m; a metre higher takes the next one
+    expect(snowRange(46, houses(25, 1850, 1850)).lowest).toBe(2000);
+    expect(snowRange(46, houses(25, 1851, 1851)).lowest).toBe(2100);
+    // a village just under the line the snow begins at: that line is the lowest there is
+    expect(snowRange(46, houses(25, 2700, 2750))).toEqual({ start: 2900, lowest: 2900 });
+  });
+
+  it('does not begin among the houses of a town on a high plateau', () => {
+    // a town at 4,500 m at 31.5° N: the latitude alone would put the snow at 4,400 m, below it
+    const town = houses(TOWN_BUILDINGS * 5, 4480, 4530);
+    expect(defaultSnowline(31.5)).toBe(4400);
+    const r = snowRange(31.5, town);
+    expect(r).toEqual({ start: 4700, lowest: 4700 });
+    for (const h of town) expect(snowShare(h, 0, r.start)).toBe(0);
+    // as few as a town's worth of houses up there lift the line; one fewer is a station in the snow
+    expect(snowRange(31.5, houses(TOWN_BUILDINGS, 4480, 4530))).toEqual({ start: 4700, lowest: 4700 });
+    expect(snowRange(31.5, houses(TOWN_BUILDINGS - 1, 4480, 4530))).toEqual({ start: 4400, lowest: FREE });
+    // a town that reaches up to the line from below is kept clear to its highest houses
+    const climbing = houses(3000, 3900, 4380);
+    expect(snowRange(31.5, climbing)).toEqual({ start: 4600, lowest: 4600 });
+  });
+
+  it('leaves a town in the lowlands without ground for snow, and a mountain with it', () => {
+    // Stuttgart: houses up to 361 m, ground up to 362 m; the lowest line there is lies at 1,000 m
+    const stuttgart = snowRange(STUTTGART, houses(5588, 240, 361));
+    expect(stuttgart).toEqual({ start: 2600, lowest: SNOWLINE_MIN });
+    expect(hasSnowGround(362, stuttgart.lowest)).toBe(false);
+    // Innsbruck, 4 km: houses up to 928 m on the slope, ground up to 971 m
+    const innsbruck = snowRange(47.27, [...houses(9000, 565, 700), ...houses(400, 700, 928)]);
+    expect(innsbruck).toEqual({ start: 2800, lowest: 1100 });
+    expect(hasSnowGround(971, innsbruck.lowest)).toBe(false);
+    // a village under a mountain: ground up to 2,461 m, the line can be set down to 1,900 m
+    expect(hasSnowGround(2461, snowRange(ZERMATT, houses(1000, 1600, 1750)).lowest)).toBe(true);
+    // the Matterhorn: no village, ground up to 4,354 m
+    expect(hasSnowGround(4354, snowRange(45.98, [2784, 3225, 3260, 3887]).lowest)).toBe(true);
+    // a city high in the tropics that fills its valley to the rim: no ground above its houses
+    const laPaz = snowRange(-16.5, houses(2800, 3450, 3975));
+    expect(laPaz).toEqual({ start: 5000, lowest: 4200 });
+    expect(hasSnowGround(4091, laPaz.lowest)).toBe(false);
   });
 });
 

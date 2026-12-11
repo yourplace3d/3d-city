@@ -28,7 +28,7 @@ import type { PrintBuilding } from '../export/stl';
 import type { PrintRoad } from '../export/roads';
 import type { MapSheet } from '../export/streetMap';
 import { areaMask, waterMask } from '../export/water';
-import { landscapePixels, paintLandscape, shade } from './landscape';
+import { landscapePixels, paintLandscape, shade, SNOW_BAND_M } from './landscape';
 import { Overlay } from './overlay';
 import { TerrainModel } from './terrainMesh';
 
@@ -387,8 +387,12 @@ export class CityModel {
    * map, with snow from `snowline` up (metres above sea level; null for no snow).
    */
   setGround(look: GroundLook, snowline: number | null): void {
+    // a line above all the ground paints no snow: moved to another such line, the picture stays as it is
+    const reaches = (line: number | null) => (line != null && line - SNOW_BAND_M / 2 < this.grid.max ? line : null);
+    const asPainted = look === 'landscape' && this.groundLook === 'landscape' && this.groundPaint.paints > 0 && reaches(snowline) === reaches(this.snowline);
     this.groundLook = look;
     this.snowline = snowline;
+    if (asPainted) return;
     this.terrain.setLook(look);
     this.refreshGround();
   }
@@ -409,6 +413,18 @@ export class CityModel {
     const px = landscapePixels(this.grid, this.overlay.px);
     this.overlay.setGround(paintLandscape(this.grid, px, { snowline: this.snowline }), px);
     this.groundPaint = { px, paints: this.groundPaint.paints + 1, paintMs: performance.now() - t0 };
+  }
+
+  /** The ground heights the buildings stand on (m above sea level): none until the buildings are in. */
+  buildingGrounds(): ArrayLike<number> {
+    return this.buildings?.build.buildingGround ?? [];
+  }
+
+  /** Where the buildings stand, for checks: east and north of the centre (metres), and the height of the ground there (m above sea level). */
+  buildingSpots(): Array<[number, number, number]> {
+    const b = this.buildings?.build;
+    if (!b) return [];
+    return Array.from(b.buildingGround, (ground, i): [number, number, number] => [(b.bounds[i * 4] + b.bounds[i * 4 + 2]) / 2, (b.bounds[i * 4 + 1] + b.bounds[i * 4 + 3]) / 2, ground]);
   }
 
   groundInfo(): GroundInfo {

@@ -18,7 +18,8 @@ works on your phone.**
 - **See it in 3D:** any square from 300 m to 4 km around it, in 100 m steps, with terrain you can exaggerate (1×–5×) and contour lines.
   The ground is one plain colour, or with “Landscape” it takes the colours and the shading of a printed relief
   map from the place's real heights: green-beige lowlands, olive-khaki, a warm orange-tan and grey-brown higher up,
-  grey rock on steep faces, clear blue water, and snow above a snow line you can move.
+  grey rock on steep faces, clear blue water, and on mountains snow above a snow line you can move
+  (never on a town or village: there is no snow where there are no mountains).
   Buildings stand at their mapped height; where none is mapped the app estimates it and says how many.
   Show them in white, grey, sand or dark, or coloured by height (yellow through magenta to indigo, never
   green or light blue, so they don't look like parks or water).
@@ -135,6 +136,24 @@ Design notes:
 
   The colours are those of a printed relief map. They get darker with height and stay clear of the
   water's blue, so the heights don't rest on telling green from red.
+- **Snow is for mountains.** Buildings are white by default, and nobody wants white ground between
+  white houses, on screen or in a print. So the snow line keeps clear of them (`snowRange` in
+  `landscape.ts`). It begins where snow usually stays all year at the latitude. It cannot be set
+  lower than 150 m above the highest houses of a village, on the slider's next 100 m step; snow
+  comes in over a band of 150 m, so the white begins at least 75 m above them. A village is 20
+  buildings within 100 m of height, which also follows the upper edge of a town up a slope; fewer
+  are huts, farms on their own or a lift station, and may stand in snow. A place whose highest
+  ground does not reach its lowest line has no snow and no snow slider: every town in the lowlands.
+  Buildings up where the snow begins (a summit station) stay in it, unless there are 200 or more:
+  no town stands in lasting snow, so there the line begins above the town instead (the high
+  plateaus of Tibet and the Andes, too dry for the snow their latitude suggests). Until a place's
+  buildings have arrived, the line cannot be set lower than it begins.
+
+  With the real map, in squares of 2 or 4 km: Stuttgart, Hamburg, Lisbon, Innsbruck, Tromsø, La Paz
+  and Cusco have no snow slider. Zermatt's goes down to 2,000 m (2 km; its houses reach 1,774 m)
+  or 2,500 m (4 km, clear of the hamlets above the village), Chamonix's to 1,500 m, Davos's to
+  2,200 m, Grindelwald's to 1,700 m. On the Matterhorn, the Gornergrat and the Zugspitze it goes
+  down to 1,000 m: their few buildings are huts and stations.
 - **The sea comes from coastlines, not elevation.** Terrain tiles report harbour water as ~0 m while
   polders sit below sea level, so elevation can't tell them apart. OSM coastlines (land on the left)
   are rasterised and the sea side flood-filled, then checked against the terrain before use.
@@ -254,7 +273,10 @@ you corrected; map data you loaded is cached on your device, and your correction
 - No level of detail yet; the 4 km area at full density can be heavy on older phones.
 - The Landscape look knows heights, not climate: a desert at 300 m gets the same soft green-beige as
   a meadow, and the snow line starts from the latitude alone (move it with the slider). Its lowest
-  setting is 1,000 m, above the real line in the far north and south. A large steep face turned from
+  setting is 1,000 m, above the real line in the far north and south. What counts as a village is a
+  rule of thumb (20 buildings within 100 m of height), and so is what counts as a town above the
+  line (200 buildings): a village of fewer, higher than the snow its latitude suggests, begins in
+  the snow until the line is moved up. Where few buildings are mapped, fewer are kept clear. A large steep face turned from
   the light is one dark grey-brown mass, and near-vertical walls can show level streaks that come
   from the elevation data. Parks and meadows on ground above about 600 m differ from it mostly by
   their green, so people who see red and green alike tell them apart less well there; woods are
@@ -280,7 +302,7 @@ OSM parsing (multipolygons, courtyards, building parts, clipping), the height ru
 building-mesh winding and exaggeration, pitched roofs (closed shells for odd outlines, tiles, volumes),
 corrected buildings in the link, the street map poster (line weights by road class, drawing order,
 what is left out of large areas, the pinned building, titles in other scripts), the Landscape ground (slope, colours by
-height, rock, the snow line by latitude, the relief shading and its limits, the colours of water and
+height, rock, the snow line by latitude and how it keeps clear of villages and towns, the relief shading and its limits, the colours of water and
 greens on it, the picture against its reference colour, the look in the link), the ground material's
 shader patch (that it still finds its places and names in three.js's shaders), URL state, and the
 STL export (every shell closed and outward-facing, volumes, binary format) and the colour 3MF (paint
@@ -295,9 +317,12 @@ Shift-arrow and two-finger sliding, share link round-trip, poster download, the 
 base checked; raised and sunken roads closed), the colour 3MF (painted, closed), a bigger map (two neighbouring squares meet at the seam, the link reopens the square, the whole map as STL and in colour), an Overpass outage with retry, a phone
 viewport, and dark mode with reduced motion. It fails on any console error.
 
-The Landscape ground has a part of its own there: the switch, the link, the snow line and its slider,
+The Landscape ground has a part of its own there: the switch, the link, a town in the lowlands
+without snow or a snow line (also when a link asks for one),
 see-through parks in their deeper green, roads as before and water in its deeper blue (the chips in
-the panel show those colours), the 3D poster, a 4 km mountain square with the time painting takes,
+the panel show those colours), the 3D poster, a 4 km mountain square with the snow line, its slider
+and its link and the time painting takes, a village in a high valley that the snow stays clear of
+(by the slider and by a link, with the note for a line above all the ground),
 the shading the 3D view shows measured against the hillshade at some 900 spots seen from above (and
 again with the terrain twice as steep, with no repaint), and the coast.
 

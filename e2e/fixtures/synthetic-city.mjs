@@ -163,12 +163,14 @@ export function synthesize(query) {
 /**
  * The same synthetic data as GeoJSON layers in the OpenMapTiles schema, for a
  * fake OpenFreeMap tile server. One "world" per test place, built once:
- * cities around the city presets, a lone village at Kleinfelde with fields around it.
+ * cities around the city presets, a village in a high valley, a lone village at Kleinfelde with
+ * fields around it.
  */
 export const WORLD_CENTERS = [
   { lat: 48.7765, lon: 9.1772, sizeM: 5000 }, // Stuttgart
   { lat: 49.4106, lon: 8.7065, sizeM: 3000 }, // Heidelberg
   { lat: 38.7139, lon: -9.1365, sizeM: 2000, coast: true }, // Lisbon: coastline 860 m south, inside the 2 km test square
+  { lat: 46.0207, lon: 7.7491, sizeM: 600 }, // a village on the floor of a high valley (Zermatt's), the ground rising 800 m above it: for the snow line
 ];
 
 function bboxQuery(c, sizeM, kind) {

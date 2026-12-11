@@ -139,6 +139,7 @@ export const es: Messages = {
   groundStyle: { plain: 'Liso', landscape: 'Paisaje' },
   snowline: 'Línea de nieve',
   noSnow: 'Sin nieve',
+  snowTooHigh: (top) => `Aquí nada llega tan alto: el punto más alto está a ${top} m.`,
   buildings: 'Edificios',
   style: { white: 'Blanco', grey: 'Gris', sand: 'Arena', dark: 'Oscuro', ramp: 'Por altura' },
   legendTop: (m) => `${m}+ m`,

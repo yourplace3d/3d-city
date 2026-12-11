@@ -216,7 +216,8 @@
                 <label for="snow-range" data-t="snowline">Snow line</label>
                 <output id="snow-out" for="snow-range">3,000 m</output>
               </div>
-              <input type="range" id="snow-range" min="1000" max="6100" step="100" value="3000" />
+              <input type="range" id="snow-range" min="1000" max="6100" step="100" value="3000" aria-describedby="snow-note" />
+              <p class="snow-note" id="snow-note" hidden></p>
             </div>
           </div>
 

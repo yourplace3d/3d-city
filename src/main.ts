@@ -7,7 +7,7 @@ import { referenceHeight, SERIES_REACH, seriesCenter, squareLabel, withReference
 import { loadHeightGrid } from './geo/terrain';
 import { CityModel, type BuildingFix } from './scene/cityModel';
 import { BUILDING_COLOURS, HEIGHT_RAMP } from './scene/buildingsMesh';
-import { defaultSnowline, SNOWLINE_MAX, SNOWLINE_STEP } from './scene/landscape';
+import { defaultSnowline, hasSnowGround, SNOW_BAND_M, snowRange, SNOWLINE_MAX, SNOWLINE_STEP, type SnowRange } from './scene/landscape';
 import { LANDSCAPE_PALETTE, PALETTE } from './scene/overlay';
 import { isWebGL2Available, Viewer } from './scene/viewer';
 import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type GroundLook, type Layers, type ViewState } from './state';
@@ -58,6 +58,8 @@ let state: ViewState = decodeState(location.hash);
 const OWN_KEY = 'yp:own';
 let inviteOwn = !!state.center && !readFlag(OWN_KEY);
 let model: CityModel | null = null;
+/** where snow may lie in the place on show (snowRange): known once its buildings are in, null until then */
+let snowPlace: SnowRange | null = null;
 let placeLabel = '';
 /** set when a shared link to open country is named after the nearest village */
 let placeNear = '';
@@ -85,6 +87,11 @@ const debug = {
   buildingAt: (e: number, n: number) => model?.buildingAt([e, n]) ?? null,
   /** the ground's look, and what painting the Landscape picture cost */
   ground: () => model?.groundInfo() ?? null,
+  /**
+   * snow in this place: the line it begins at, the lowest that can be set, whether it has ground
+   * that high, the line in use, and where its buildings stand (east, north, height of the ground)
+   */
+  snow: () => ({ ...snowHere(), line: snowlineHere(), houses: model?.buildingSpots() ?? [] }),
   /** the colour of the ground picture at a spot (metres from the centre) */
   groundAt: (e: number, n: number) => model?.groundColourAt(e, n) ?? null,
   /**
@@ -314,7 +321,8 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
 
   state.center = center;
   state.camera = opts.camera ?? null;
-  // the snow line follows the latitude until one is chosen
+  // the snow line follows the latitude until one is chosen; where the houses stand comes later
+  snowPlace = null;
   syncGround();
   // the buildings corrected here before: from the link, and from this device
   state.fixes = fixesForSquare(center, size, state.fixes, storedFixes());
@@ -386,7 +394,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   next.setExaggeration(state.exaggeration);
   next.setContours(state.contours);
   next.setStyle(state.style);
-  next.setGround(state.ground, snowlineHere());
+  next.setGround(state.ground, snowlineHere(next));
   next.setLayers(state.layers);
   next.setFixes(localFixes(center, state.fixes));
   applyPin(next);
@@ -396,6 +404,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   old?.dispose();
   viewer.setCameraState(state.camera ?? viewer.defaultCamera());
   updateContourNote();
+  syncGround();
   status.set('terrain', 'done');
   debug.stage = 'terrain';
   debug.timings.terrain = performance.now() - t0;
@@ -406,6 +415,17 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
     (apply) => {
       if (stale()) return;
       apply(next);
+      // the houses are in: snow keeps clear of them from here on
+      snowPlace = snowRange(center.lat, next.buildingGrounds());
+      const snow = snowHere(next);
+      const chosen = state.snowline;
+      // a line from a link that this place has no ground for, or that lies among its houses
+      if (!snow.ground) state.snowline = null;
+      else if (typeof chosen === 'number') state.snowline = Math.max(chosen, snow.lowest);
+      syncGround();
+      // the plain ground has no snow to move: nothing to draw again there
+      if (state.ground === 'landscape') next.setGround(state.ground, snowlineHere(next));
+      if (state.snowline !== chosen) scheduleHashWrite();
       refreshMapPreview();
       viewer.requestRender();
       status.set('buildings', 'done');
@@ -922,31 +942,54 @@ function syncControls(): void {
 }
 
 /**
- * Where the snow begins in the Landscape look (m above sea level), or null for no snow: the line
- * chosen with the slider, else the one usual at this latitude.
+ * Snow in this place: the line it begins at, the lowest it can be set to, and whether the place
+ * has ground that high at all (`ground`; `top` is its highest). Snow is for mountains: it keeps
+ * clear of the houses (snowRange), and a place without ground that high has none. Until the
+ * houses are in, the line cannot be set lower than it begins.
  */
-function snowlineHere(): number | null {
-  if (state.snowline === 'off') return null;
-  return state.snowline ?? defaultSnowline(state.center?.lat ?? 45);
+function snowHere(m: CityModel | null = model): SnowRange & { ground: boolean; top: number } {
+  const usual = defaultSnowline(state.center?.lat ?? 45);
+  const range = (m && snowPlace) ?? { start: usual, lowest: usual };
+  const top = m ? m.stats().maxElev : -Infinity;
+  return { ...range, ground: hasSnowGround(top, range.lowest), top };
+}
+
+/**
+ * Where the snow begins in the Landscape look (m above sea level), or null for no snow: the line
+ * chosen with the slider, else the one the place begins with; never lower than its houses allow.
+ */
+function snowlineHere(m: CityModel | null = model): number | null {
+  const snow = snowHere(m);
+  if (!snow.ground || state.snowline === 'off') return null;
+  return Math.max(snow.lowest, state.snowline ?? snow.start);
 }
 
 /**
  * What follows the ground's look in the panel. The snow line's slider: there in the Landscape look
- * only, showing the line in use; its last step is "No snow". And the Water and Green chips, which
- * show the colours those layers are drawn in: deeper ones on the Landscape ground.
+ * and only where the place has ground for snow, showing the line in use, from the lowest that can
+ * be set here up; its last step is "No snow". A note says so when the line lies above all the
+ * ground. And the Water and Green chips, which show the colours those layers are drawn in: deeper
+ * ones on the Landscape ground.
  */
 function syncGround(): void {
   const colours = state.ground === 'landscape' ? { ...PALETTE, ...LANDSCAPE_PALETTE } : PALETTE;
   $('layers-group').querySelector<HTMLElement>('.swatch-water')!.style.background = colours.water;
   $('layers-group').querySelector<HTMLElement>('.swatch-green')!.style.background = colours.forest;
-  $('snow-control').hidden = state.ground !== 'landscape';
+  const snow = snowHere();
+  $('snow-control').hidden = state.ground !== 'landscape' || !snow.ground;
   const line = snowlineHere();
   const range = $<HTMLInputElement>('snow-range');
+  range.min = String(snow.lowest);
   range.value = String(line ?? SNOWLINE_MAX + SNOWLINE_STEP);
   const text = line == null ? t.noSnow : `${num(line)} m`;
   $('snow-out').textContent = text;
   // read out as shown, not as the slider's number
   range.setAttribute('aria-valuetext', text);
+  // nothing is white while the line lies above all the ground: say why
+  const none = line != null && snow.top < line - SNOW_BAND_M / 2;
+  const note = $('snow-note');
+  note.hidden = !none;
+  note.textContent = none ? t.snowTooHigh(num(Math.round(snow.top))) : '';
 }
 
 function updateContourNote(): void {

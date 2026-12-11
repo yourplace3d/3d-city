@@ -144,6 +144,7 @@ export const en = {
   groundStyle: { plain: 'Plain', landscape: 'Landscape' },
   snowline: 'Snow line',
   noSnow: 'No snow',
+  snowTooHigh: (top: string) => `Nothing here is that high: the highest ground is at ${top} m.`,
   buildings: 'Buildings',
   style: { white: 'White', grey: 'Grey', sand: 'Sand', dark: 'Dark', ramp: 'By height' },
   legendTop: (m: string) => `${m}+ m`,

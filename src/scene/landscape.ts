@@ -135,6 +135,73 @@ export function defaultSnowline(latDeg: number): number {
   return Math.round(Math.min(SNOWLINE_TROPICS, Math.max(SNOWLINE_MIN, line)) / SNOWLINE_STEP) * SNOWLINE_STEP;
 }
 
+/**
+ * Snow is for mountains: it stays clear of the houses of a town or village.
+ *  - VILLAGE_BUILDINGS, VILLAGE_BAND_M: this many buildings at about the same height (within this
+ *    many metres) are a village, or the upper edge of a town. Fewer are huts and lift stations
+ *    on a mountain, which may stand in snow.
+ *  - SNOW_ABOVE_HOUSES_M: how far above the highest village the snow line stays. Snow comes in
+ *    from half of SNOW_BAND_M below the line, so the white begins at least 75 m above it.
+ *  - TOWN_BUILDINGS: this many buildings up where the latitude puts the snow are a town, and no
+ *    town stands in lasting snow: there the line begins above the town instead (the high
+ *    plateaus of Tibet and the Andes, too dry for the snow their latitude suggests). Fewer up
+ *    there are a summit station and stay in the snow: they can be freed by hand, with the slider.
+ */
+export const VILLAGE_BUILDINGS = 20;
+export const VILLAGE_BAND_M = 100;
+export const SNOW_ABOVE_HOUSES_M = 150;
+export const TOWN_BUILDINGS = 200;
+
+/** The snow lines of a place, in metres above sea level: where the line begins, and the lowest it can be set to. */
+export interface SnowRange {
+  start: number;
+  lowest: number;
+}
+
+/**
+ * The highest house of the highest village: the highest of the first `count` heights (sorted,
+ * lowest first) that has VILLAGE_BUILDINGS − 1 others within VILLAGE_BAND_M below it. Null where
+ * no houses stand that close together in height.
+ */
+function villageTop(sorted: ArrayLike<number>, count: number): number | null {
+  for (let i = count - 1; i >= VILLAGE_BUILDINGS - 1; i--) if (sorted[i] - sorted[i - VILLAGE_BUILDINGS + 1] <= VILLAGE_BAND_M) return sorted[i];
+  return null;
+}
+
+/**
+ * The snow lines of a place at this latitude whose buildings stand on ground of these heights
+ * (metres above sea level; none where no buildings are mapped). The line begins where it is usual
+ * at the latitude (defaultSnowline) and can be set down to SNOW_ABOVE_HOUSES_M above the highest
+ * village below it: to SNOWLINE_MIN where there is none. Buildings up where the snow begins do
+ * not count, unless they are a town: then the line begins above the town, and stays there.
+ */
+export function snowRange(latDeg: number, houses: ArrayLike<number>): SnowRange {
+  const usual = defaultSnowline(latDeg);
+  const sorted = Float64Array.from(houses).sort();
+  /** the lowest line, on the slider's steps, that stays clear of houses up to `top` */
+  const clearOf = (top: number) => Math.min(SNOWLINE_MAX, Math.max(SNOWLINE_MIN, Math.ceil((top + SNOW_ABOVE_HOUSES_M) / SNOWLINE_STEP) * SNOWLINE_STEP));
+  // the first `below` houses are the ones the usual line stays clear of; the others stand up where the snow begins
+  let below = sorted.length;
+  while (below > 0 && sorted[below - 1] + SNOW_ABOVE_HOUSES_M > usual) below--;
+  if (sorted.length - below >= TOWN_BUILDINGS) {
+    const top = villageTop(sorted, sorted.length);
+    if (top != null) {
+      const clear = Math.max(usual, clearOf(top));
+      return { start: clear, lowest: clear };
+    }
+  }
+  const top = villageTop(sorted, below);
+  return { start: usual, lowest: top == null ? SNOWLINE_MIN : clearOf(top) };
+}
+
+/**
+ * Whether a place has ground for snow: its highest ground reaches the lowest snow line that can
+ * be set there. Where it does not (a town in the lowlands), there is no snow and no snow line.
+ */
+export function hasSnowGround(maxElev: number, lowest: number): boolean {
+  return maxElev >= lowest;
+}
+
 /** Toward the light: from the north-west, 45° above the horizon (east, north, up), as the scene's sun. */
 export const LIGHT: Rgb = [-0.5, 0.5, Math.SQRT1_2];
 
