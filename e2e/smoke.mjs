@@ -1116,8 +1116,13 @@ try {
     });
   const g0 = await groundUi();
   expect(g0.state === 'plain' && g0.info.look === 'plain' && g0.info.paints === 0 && g0.checked === 'plain' && !g0.snowShown, 'an older link opens with the plain ground, and no snow line to set');
+  /** The colours on the Water and Green chips of the panel. */
+  const chipColours = () => gp.evaluate(() => ['water', 'green'].map((k) => getComputedStyle(document.querySelector(`#layers-group .swatch-${k}`)).backgroundColor).join(' and '));
+  const chipsPlain = await chipColours();
   // spots on the map picture by what lies there: open ground, a road, water, a park (each well inside its area)
   const PLAIN = { ground: [235, 230, 220], road: [251, 250, 246], water: [169, 197, 214], park: [203, 215, 182] };
+  // on the Landscape ground, water and parks take deeper colours
+  const LANDSCAPE = { water: [108, 155, 203], park: [128, 172, 102] };
   const spots = await gp.evaluate((want) => {
     const yp = window.__yourPlace;
     const is = (e, n, rgb) => yp.groundAt(e, n).every((v, k) => v === rgb[k]);
@@ -1164,15 +1169,21 @@ try {
     g1.snowShown && g1.snowValue === '2600' && g1.snowOut === '2,600 m' && g1.snowSaid === '2,600 m' && g1.info.snowline === 2600 && g1.snow === null,
     `the snow line shows with the Landscape look, where it usually lies at this latitude (“${g1.snowOut}”)`,
   );
+  const chipsLandscape = await chipColours();
   const lit = await coloursAt();
-  expect(!same(lit.ground, PLAIN.ground) && lit.ground[1] >= lit.ground[0] && Math.min(...lit.ground) > 150, `open ground takes the light green-beige of its height (${PLAIN.ground} → ${lit.ground})`);
-  expect(same(lit.road, PLAIN.road) && same(lit.water, PLAIN.water), 'roads and water are drawn as before, covering the ground fully');
+  // Stuttgart lies at 240 to 360 m: between the soft green-beige of the lowlands and olive-khaki
+  const [gr, gg, gb] = lit.ground;
+  expect(
+    !same(lit.ground, PLAIN.ground) && gr >= 185 && gr <= 196 && gg >= 174 && gg <= 202 && gb >= 136 && gb <= 166 && gb < Math.min(gr, gg) - 25,
+    `open ground takes the clear green-beige of its height, no longer pale (${PLAIN.ground} → ${lit.ground})`,
+  );
+  expect(same(lit.road, PLAIN.road) && same(lit.water, LANDSCAPE.water), `roads are drawn as before, and water covers the ground fully in a deeper blue (${PLAIN.water} → ${lit.water})`);
   // parks let the relief through: 70 % park, 30 % the ground under it (seen with the green layer off)
   await gp.click('[data-layer="green"]');
   const under = (await coloursAt()).park;
   await gp.click('[data-layer="green"]');
-  const mixed = PLAIN.park.map((v, k) => 0.7 * v + 0.3 * under[k]);
-  expect(!same(under, PLAIN.park) && lit.park.every((v, k) => Math.abs(v - mixed[k]) <= 2), `parks and woods cover 70 % of the ground's colours (${PLAIN.park} over ${under} → ${lit.park})`);
+  const mixed = LANDSCAPE.park.map((v, k) => 0.7 * v + 0.3 * under[k]);
+  expect(!same(under, PLAIN.park) && lit.park.every((v, k) => Math.abs(v - mixed[k]) <= 2), `parks and woods cover 70 % of the ground's colours, in a deeper green (${LANDSCAPE.park} over ${under} → ${lit.park})`);
   await settle(gp, 600);
   await shot(gp, '14b-ground-landscape');
   const landscapePoster = await posterPicture('14b-poster-landscape.png');
@@ -1206,7 +1217,7 @@ try {
   const g3 = await groundUi();
   expect(g3.snow === 'off' && g3.info.snowline === null && g3.snowOut === 'No snow' && g3.snowSaid === 'No snow' && /sn=off/.test(g3.hash), 'the slider’s last step is “No snow”');
 
-  // the shading follows the exaggeration: painted once more when the slider rests, not on every step
+  // the picture holds colours only: the exaggeration changes the shading in the 3D view, not the picture
   await gp.$eval('#ex-range', (el) => {
     for (const value of ['2', '2.5', '3']) {
       el.value = value;
@@ -1215,7 +1226,7 @@ try {
   });
   await settle(gp, 900);
   const g4 = await groundUi();
-  expect(g4.info.paints === g3.info.paints + 1, `after the exaggeration slider rests, the ground is shaded anew, once (${g4.info.paints - g3.info.paints} repaint for three steps)`);
+  expect(g4.info.paints === g3.info.paints, `the exaggeration slider does not repaint the ground (${g4.info.paints - g3.info.paints} repaints for three steps)`);
 
   // contour lines, building colours and the pin on the Landscape ground
   await gp.click('#contour-switch');
@@ -1244,6 +1255,10 @@ try {
   await gp.waitForFunction(() => !/gr=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
   const g6 = await groundUi();
   expect(g6.state === 'plain' && g6.info.look === 'plain' && !g6.snowShown && !/gr=|sn=/.test(g6.hash) && same((await coloursAt()).ground, PLAIN.ground), 'reopened on Plain, the ground is its one colour again and the link says nothing about it');
+  expect(
+    chipsPlain === 'rgb(169, 197, 214) and rgb(180, 198, 156)' && chipsLandscape === 'rgb(108, 155, 203) and rgb(97, 143, 88)' && (await chipColours()) === chipsPlain,
+    `the Water and Green chips show the colours the layers are drawn in: deeper on the Landscape ground (${chipsLandscape}), as before on Plain (${chipsPlain})`,
+  );
   await gp.close();
 
   // a mountain, 4 km: snow above the line, less when the line goes up, none when it is off; and how long painting takes
@@ -1289,6 +1304,89 @@ try {
     m0.info.px === 1536 && m0.info.paintMs < 1000 && slow.paintMs < 2500,
     `painting a 4 km square (${m0.info.px} px) takes ${Math.round(m0.info.paintMs)} ms, and ${Math.round(slow.paintMs)} ms on a processor four times slower`,
   );
+
+  // the 3D view shades the Landscape ground as a relief map is shaded. Seen from straight above,
+  // every spot shows the picture's colour, lighter or darker by the hillshade for the way it faces.
+  const fromAbove = (page) =>
+    page.evaluate(() => {
+      const yp = window.__yourPlace;
+      yp.setCamera({ ...yp.camera(), azimuth: 0, tilt: 0 });
+    });
+  const reliefSpots = (page) =>
+    page.evaluate(() => {
+      const yp = window.__yourPlace;
+      const spots = [];
+      // every 120 m, but for the middle, where the pin stands
+      for (let n = -1800; n <= 1800; n += 120) for (let e = -1800; e <= 1800; e += 120) if (Math.hypot(e, n) > 250) spots.push([e, n]);
+      const shown = yp.shownAt(spots);
+      return spots.map(([e, n], k) => ({ e, n, picture: yp.groundAt(e, n), ...shown[k] }));
+    });
+  /** What the view should show for a picture colour under a shade: even light, then the view's tone curve. */
+  const expectShown = (picture, shade) => {
+    const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+    // the sun (2.4, warm white, 45° up) and the sky (1.35, white) on level ground, over π (viewer.ts);
+    // the shade is for colours as seen
+    const sun = [255, 248, 238].map((v) => (lin(v) * 2.4 * 0.78) / Math.hypot(0.55, 0.78, 0.55));
+    let c = picture.map((v, k) => ((lin(v) * (sun[k] + 1.35)) / Math.PI) * shade ** 2.2);
+    // three.js's neutral tone curve: a small offset, and the brightest colours pressed together
+    const low = Math.min(...c);
+    c = c.map((v) => v - (low < 0.08 ? low - 6.25 * low * low : 0.04));
+    const peak = Math.max(...c);
+    if (peak >= 0.76) {
+      const d = 1 - 0.76;
+      const pressed = 1 - (d * d) / (peak + d - 0.76);
+      const grey = 1 - 1 / (0.15 * (peak - pressed) + 1);
+      c = c.map((v) => (v * pressed) / peak).map((v) => v + (pressed - v) * grey);
+    }
+    return c.map((v) => srgb(Math.min(1, Math.max(0, v))));
+  };
+  const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const mean = (list) => list.reduce((sum, v) => sum + v, 0) / Math.max(1, list.length);
+  const reliefCheck = (spots) => {
+    const seen = spots.filter((s) => s.shown);
+    const off = seen.map((s) => Math.max(...expectShown(s.picture, s.shade).map((v, k) => Math.abs(v - s.shown[k])))).sort((a, b) => a - b);
+    const ratio = (list) => mean(list.map((s) => lum(s.shown) / lum(s.picture)));
+    return {
+      seen: seen.length,
+      median: off[Math.floor(off.length / 2)],
+      most: off[Math.floor(off.length * 0.9)],
+      toward: ratio(seen.filter((s) => s.shade > 1.08)),
+      level: ratio(seen.filter((s) => Math.abs(s.shade - 1) < 0.03)),
+      away: ratio(seen.filter((s) => s.shade < 0.75)),
+      shades: [Math.min(...seen.map((s) => s.shade)), Math.max(...seen.map((s) => s.shade))],
+    };
+  };
+  await fromAbove(peak);
+  await still(peak);
+  await settle(peak, 400);
+  const spots1 = await reliefSpots(peak);
+  const r1 = reliefCheck(spots1);
+  expect(
+    r1.seen > 800 && r1.median <= 5 && r1.most <= 12 && r1.toward > r1.level + 0.05 && r1.away < r1.level - 0.15 && r1.shades[0] < 0.7 && r1.shades[1] > 1.1,
+    `the 3D view shades the Landscape ground like a relief map: slopes toward the light show ${r1.toward.toFixed(2)} of the picture's lightness, level ground ${r1.level.toFixed(2)}, slopes turned away ${r1.away.toFixed(2)}; at ${r1.seen} spots the view is within ${r1.median} of 255 of the hillshade's colour at the middle spot, ${r1.most} at nine in ten`,
+  );
+  // and the shading follows the exaggeration at once, with no repaint
+  const paintsBefore = (await peak.evaluate(() => window.__yourPlace.ground())).paints;
+  await peak.$eval('#ex-range', (el) => {
+    el.value = '2';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await settle(peak, 600);
+  await fromAbove(peak);
+  await still(peak);
+  await settle(peak, 300);
+  const spots2 = await reliefSpots(peak);
+  const r2 = reliefCheck(spots2);
+  const paintsAfter = (await peak.evaluate(() => window.__yourPlace.ground())).paints;
+  // the same spots as before: those that were turned a little from the light
+  const gentle = spots1.map((s, k) => (s.shown && spots2[k].shown && s.shade > 0.8 && s.shade < 0.97 ? k : -1)).filter((k) => k >= 0);
+  const darker = 1 - mean(gentle.map((k) => lum(spots2[k].shown))) / mean(gentle.map((k) => lum(spots1[k].shown)));
+  expect(
+    paintsAfter === paintsBefore && r2.median <= 5 && r2.most <= 12 && gentle.length > 50 && darker > 0.05,
+    `with the terrain twice as steep the shading is stronger at once, and nothing is repainted (${gentle.length} gentle slopes turned from the light come out ${(darker * 100).toFixed(0)} % darker; the view within ${r2.median} of 255 of the hillshade at the middle spot)`,
+  );
+  await shot(peak, '14f-landscape-mountain-above');
   await peak.close();
 
   // by the sea: the water covers the ground, and the ground is painted again once the sea is level
@@ -1307,13 +1405,23 @@ try {
       return hit / all;
     };
     return { info: yp.ground(), sea: share(-900), land: share(450), out: document.getElementById('snow-out').textContent };
-  }, PLAIN.water);
+  }, LANDSCAPE.water);
   expect(
     ct.stage === 'ready' && ct.stats.seaShare > 0.03 && coast.sea > 0.7 && coast.land < 0.1 && coast.info.paints >= 2,
     `by the sea the water covers the Landscape ground, painted again once the sea is level (${coast.info.paints} paints; water's colour on ${(coast.sea * 100).toFixed(0)} % of a row in the sea and ${(coast.land * 100).toFixed(0)} % of one on land; snow line there ${coast.out})`,
   );
   await settle(cp, 1500);
   await shot(cp, '14e-landscape-coast');
+  // back on Plain, the sea has the plain look's light blue again
+  await cp.click('#ground-group [data-value="plain"]');
+  await cp.waitForFunction(() => !/gr=/.test(location.hash), null, { timeout: 5000 }).catch(() => undefined);
+  const seaPlain = await cp.evaluate((water) => {
+    let hit = 0;
+    let all = 0;
+    for (let e = -900; e <= 900; e += 20, all++) if (window.__yourPlace.groundAt(e, -900).every((v, k) => v === water[k])) hit++;
+    return hit / all;
+  }, PLAIN.water);
+  expect(seaPlain > 0.7, `back on Plain, the sea has its light blue again (${(seaPlain * 100).toFixed(0)} % of the row)`);
   await gctx.close();
 
   // ---------------- dark mode, reduced motion

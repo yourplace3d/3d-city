@@ -8,6 +8,7 @@ import { loadHeightGrid } from './geo/terrain';
 import { CityModel, type BuildingFix } from './scene/cityModel';
 import { BUILDING_COLOURS, HEIGHT_RAMP } from './scene/buildingsMesh';
 import { defaultSnowline, SNOWLINE_MAX, SNOWLINE_STEP } from './scene/landscape';
+import { LANDSCAPE_PALETTE, PALETTE } from './scene/overlay';
 import { isWebGL2Available, Viewer } from './scene/viewer';
 import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type GroundLook, type Layers, type ViewState } from './state';
 import { FIX_HEIGHT_MAX, FIX_HEIGHT_MIN, fixesForSquare, makeFix, MAX_FIXES, sameFixes, storedFixes, storeFixes, type Fix } from './fixes';
@@ -86,6 +87,17 @@ const debug = {
   ground: () => model?.groundInfo() ?? null,
   /** the colour of the ground picture at a spot (metres from the centre) */
   groundAt: (e: number, n: number) => model?.groundColourAt(e, n) ?? null,
+  /**
+   * the colour the 3D view shows at ground spots (metres from the centre) right now, and the
+   * shading the Landscape look gives each: to check the one against the other
+   */
+  shownAt: (spots: Array<[number, number]>) => {
+    const m = model;
+    if (!m) return null;
+    const at = spots.map(([e, n]) => m.groundSpot(e, n));
+    const shown = viewer.shownAt(spots.map(([e, n], k) => [e, n, at[k].y]));
+    return spots.map((_, k) => ({ shown: shown[k], shade: at[k].shade }));
+  },
   pick: (x: number, y: number) => viewer.pick(x, y),
   /** used by tools/video to drive the camera frame by frame */
   setCamera: (c: Parameters<Viewer['setCameraState']>[0]) => viewer.setCameraState(c),
@@ -303,7 +315,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   state.center = center;
   state.camera = opts.camera ?? null;
   // the snow line follows the latitude until one is chosen
-  syncSnow();
+  syncGround();
   // the buildings corrected here before: from the link, and from this device
   state.fixes = fixesForSquare(center, size, state.fixes, storedFixes());
   closeFix();
@@ -785,7 +797,6 @@ function bindControls(): void {
 
   const ex = $<HTMLInputElement>('ex-range');
   let exFrame = 0;
-  let shadeTimer = 0;
   ex.addEventListener('input', () => {
     state.exaggeration = Number(ex.value);
     $('ex-out').textContent = `×${num(state.exaggeration, 1)}`;
@@ -797,14 +808,6 @@ function bindControls(): void {
       viewer.requestRender();
       scheduleHashWrite();
     });
-    // the Landscape ground is shaded for the exaggeration: painted again once the slider rests
-    window.clearTimeout(shadeTimer);
-    if (state.ground === 'landscape') {
-      shadeTimer = window.setTimeout(() => {
-        model?.refreshGround();
-        viewer.requestRender();
-      }, 160);
-    }
   });
 
   const sw = $('contour-switch');
@@ -818,7 +821,7 @@ function bindControls(): void {
 
   radioGroup('ground-group', (v) => {
     state.ground = v as GroundLook;
-    syncSnow();
+    syncGround();
     model?.setGround(state.ground, snowlineHere());
     viewer.requestRender();
     scheduleHashWrite();
@@ -830,7 +833,7 @@ function bindControls(): void {
   snow.addEventListener('input', () => {
     const line = Number(snow.value);
     state.snowline = line > SNOWLINE_MAX ? 'off' : line;
-    syncSnow();
+    syncGround();
     cancelAnimationFrame(snowFrame);
     snowFrame = requestAnimationFrame(() => {
       model?.setGround(state.ground, snowlineHere());
@@ -911,7 +914,7 @@ function syncControls(): void {
     }
   }
   $('legend').hidden = state.style !== 'ramp';
-  syncSnow();
+  syncGround();
   for (const chip of $('layers-group').querySelectorAll<HTMLButtonElement>('[data-layer]')) {
     chip.setAttribute('aria-pressed', String(state.layers[chip.dataset.layer as keyof Layers]));
   }
@@ -927,8 +930,15 @@ function snowlineHere(): number | null {
   return state.snowline ?? defaultSnowline(state.center?.lat ?? 45);
 }
 
-/** The snow line's slider: there in the Landscape look only, showing the line in use; its last step is "No snow". */
-function syncSnow(): void {
+/**
+ * What follows the ground's look in the panel. The snow line's slider: there in the Landscape look
+ * only, showing the line in use; its last step is "No snow". And the Water and Green chips, which
+ * show the colours those layers are drawn in: deeper ones on the Landscape ground.
+ */
+function syncGround(): void {
+  const colours = state.ground === 'landscape' ? { ...PALETTE, ...LANDSCAPE_PALETTE } : PALETTE;
+  $('layers-group').querySelector<HTMLElement>('.swatch-water')!.style.background = colours.water;
+  $('layers-group').querySelector<HTMLElement>('.swatch-green')!.style.background = colours.forest;
   $('snow-control').hidden = state.ground !== 'landscape';
   const line = snowlineHere();
   const range = $<HTMLInputElement>('snow-range');

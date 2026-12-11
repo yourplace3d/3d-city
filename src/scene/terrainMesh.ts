@@ -9,8 +9,8 @@ import type { HeightGrid } from '../geo/terrain';
 import type { GroundLook } from '../state';
 import { patchElevationMaterial, type ElevationUniforms } from './materials';
 
-/** The plinth's walls: a warm model-maker's beige, and under the Landscape colours a little cooler and darker. */
-export const WALL_COLOUR: Record<GroundLook, string> = { plain: '#c2b49e', landscape: '#b3ab9f' };
+/** The plinth's walls: a warm model-maker's beige, and under the Landscape colours a cooler, darker tone that goes with them. */
+export const WALL_COLOUR: Record<GroundLook, string> = { plain: '#c2b49e', landscape: '#9b927f' };
 
 export class TerrainModel {
   readonly group = new Group();
@@ -20,6 +20,8 @@ export class TerrainModel {
   readonly plinth: number;
   private readonly wallTopIndex: Uint32Array;
   private ex = 1;
+  /** 1 while the surface is lit evenly and shaded like a relief map (the Landscape look), else 0 */
+  private readonly relief: IUniform<number> = { value: 0 };
 
   constructor(
     readonly grid: HeightGrid,
@@ -61,7 +63,7 @@ export class TerrainModel {
     surfGeo.setAttribute('uv', new BufferAttribute(uv, 2));
     surfGeo.setIndex(new BufferAttribute(idx, 1));
     const surfMat = new MeshStandardMaterial({ map: texture, roughness: 0.96, metalness: 0 });
-    patchElevationMaterial(surfMat, uniforms, { contour });
+    patchElevationMaterial(surfMat, uniforms, { contour, relief: this.relief });
     this.surface = new Mesh(surfGeo, surfMat);
     this.surface.castShadow = true;
     this.surface.receiveShadow = true;
@@ -168,9 +170,18 @@ export class TerrainModel {
     this.walls.geometry.computeBoundingSphere();
   }
 
-  /** The walls take the tone that goes with the ground's look. */
-  setWallTone(look: GroundLook): void {
+  /**
+   * The ground's look. The plain ground is lit by the scene's sun, slope by slope, and throws
+   * shadows. The Landscape ground is lit evenly and shaded like a relief map instead (materials.ts):
+   * neither it nor the walls throw shadows on it. Buildings still do. The walls take the tone
+   * that goes with the look.
+   */
+  setLook(look: GroundLook): void {
+    const landscape = look === 'landscape';
     this.walls.material.color.set(WALL_COLOUR[look]);
+    this.relief.value = landscape ? 1 : 0;
+    this.surface.castShadow = !landscape;
+    this.walls.castShadow = !landscape;
   }
 
   dispose(): void {

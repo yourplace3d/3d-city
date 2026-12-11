@@ -154,6 +154,22 @@ export class Viewer {
     return this.model.pick(this.raycaster);
   }
 
+  /**
+   * The colours the 3D view shows at model points (metres E/N from the centre, scene height y), as
+   * drawn right now: red, green, blue each, or null for a point outside the picture. For checks.
+   */
+  shownAt(points: ReadonlyArray<readonly [number, number, number]>): Array<[number, number, number] | null> {
+    this.renderer.render(this.scene, this.camera);
+    const gl = this.renderer.getContext();
+    const px = new Uint8Array(4);
+    return points.map(([e, n, y]) => {
+      const v = new Vector3(e, y, -n).project(this.camera);
+      if (Math.abs(v.x) >= 1 || Math.abs(v.y) >= 1 || Math.abs(v.z) >= 1) return null;
+      gl.readPixels(Math.floor((v.x * 0.5 + 0.5) * gl.drawingBufferWidth), Math.floor((v.y * 0.5 + 0.5) * gl.drawingBufferHeight), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return [px[0], px[1], px[2]];
+    });
+  }
+
   /** Client coordinates of a model point (metres E/N from the centre, scene height y), for tests. */
   screenPoint(e: number, n: number, y: number): { x: number; y: number } {
     const v = new Vector3(e, y, -n).project(this.camera);

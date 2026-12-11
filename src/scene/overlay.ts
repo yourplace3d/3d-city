@@ -3,7 +3,9 @@
  * the terrain. Rasterising keeps them perfectly glued to the ground at any
  * exaggeration, costs no extra triangles, and makes toggling a layer a redraw.
  *
- * Under them lies the ground: one plain colour, or the Landscape picture (landscape.ts).
+ * Under them lies the ground: one plain colour, or the Landscape picture (landscape.ts). On that
+ * picture the water and the greens take deeper colours (LANDSCAPE_PALETTE). Light and shade are
+ * not painted here: the 3D view adds them to the whole picture (materials.ts).
  */
 
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
@@ -26,6 +28,17 @@ export const PALETTE = {
   rail: '#8e877b',
 };
 
+/**
+ * On the Landscape ground these layers take deeper colours, as on a printed relief map: a clear
+ * blue for water, and greens that are darker than the ground under them. The rest stays as it is.
+ */
+export const LANDSCAPE_PALETTE: Partial<typeof PALETTE> = {
+  farmland: '#d9d3a6',
+  green: '#80ac66',
+  forest: '#618f58',
+  water: '#6c9bcb',
+};
+
 const AREA_ORDER: AreaKind[] = ['farmland', 'green', 'forest', 'sand', 'plaza', 'water'];
 const AREA_LAYER: Record<AreaKind, keyof Layers> = {
   farmland: 'green',
@@ -38,7 +51,8 @@ const AREA_LAYER: Record<AreaKind, keyof Layers> = {
 
 /**
  * How much of the ground's Landscape colours parks, woods, fields and sand cover: 70 %, so the
- * relief shows through them. Water and paved squares cover it fully.
+ * colours of the heights, the rock and the snow show through them. Water and paved squares cover
+ * the ground fully.
  */
 export const LAND_COVER_ON_LANDSCAPE = 0.7;
 const SEE_THROUGH: ReadonlySet<AreaKind> = new Set<AreaKind>(['farmland', 'green', 'forest', 'sand']);
@@ -61,6 +75,7 @@ export class Overlay {
   readonly canvas: HTMLCanvasElement;
   readonly texture: CanvasTexture;
   private seaLayer: HTMLCanvasElement | null = null;
+  private seaMask: SeaMask | null = null;
   /** the Landscape ground, ready to be drawn; null for the plain colour */
   private groundLayer: HTMLCanvasElement | null = null;
   /** one pixel to read colours from (colourAt) */
@@ -79,6 +94,13 @@ export class Overlay {
 
   /** Pre-render the sea mask once; draw() composites it under the water layer. */
   setSea(mask: SeaMask | null): void {
+    this.seaMask = mask;
+    this.paintSea();
+  }
+
+  /** The sea as a picture, in the water colour of the ground's look. */
+  private paintSea(): void {
+    const mask = this.seaMask;
     if (!mask) {
       this.seaLayer = null;
       return;
@@ -88,7 +110,7 @@ export class Overlay {
     c.height = mask.px;
     const ctx = c.getContext('2d')!;
     const img = ctx.createImageData(mask.px, mask.px);
-    const [r, g, b] = hexToRgb(PALETTE.water);
+    const [r, g, b] = hexToRgb(this.colours().water);
     for (let i = 0; i < mask.data.length; i++) {
       if (!mask.data[i]) continue;
       img.data[i * 4] = r;
@@ -100,23 +122,31 @@ export class Overlay {
     this.seaLayer = c;
   }
 
+  /** The colours of the map layers: on the Landscape ground some are deeper (LANDSCAPE_PALETTE). */
+  private colours(): typeof PALETTE {
+    return this.groundLayer ? { ...PALETTE, ...LANDSCAPE_PALETTE } : PALETTE;
+  }
+
   /**
    * The ground as a picture, in place of the plain colour: `px` × `px` pixels of red, green, blue,
    * alpha, north at the top (paintLandscape). null brings the plain colour back. draw() shows it.
    */
   setGround(rgba: Uint8ClampedArray<ArrayBuffer> | null, px = 0): void {
+    const had = this.groundLayer != null;
     if (!rgba) {
       this.groundLayer = null;
-      return;
+    } else {
+      let c = this.groundLayer;
+      if (!c || c.width !== px) {
+        c = document.createElement('canvas');
+        c.width = px;
+        c.height = px;
+      }
+      c.getContext('2d')!.putImageData(new ImageData(rgba, px, px), 0, 0);
+      this.groundLayer = c;
     }
-    let c = this.groundLayer;
-    if (!c || c.width !== px) {
-      c = document.createElement('canvas');
-      c.width = px;
-      c.height = px;
-    }
-    c.getContext('2d')!.putImageData(new ImageData(rgba, px, px), 0, 0);
-    this.groundLayer = c;
+    // the sea is painted in the look's water colour
+    if (had !== (this.groundLayer != null)) this.paintSea();
   }
 
   /**
@@ -142,8 +172,9 @@ export class Overlay {
     const W = this.px;
     const s = W / sizeM;
     const h = sizeM / 2;
+    const colours = this.colours();
     ctx.save();
-    ctx.fillStyle = PALETTE.ground;
+    ctx.fillStyle = colours.ground;
     ctx.fillRect(0, 0, W, W);
     const landscape = this.groundLayer;
     if (landscape) {
@@ -178,7 +209,7 @@ export class Overlay {
       if (!layers[AREA_LAYER[kind]]) continue;
       const list = byKind.get(kind);
       if (!list) continue;
-      ctx.fillStyle = PALETTE[kind];
+      ctx.fillStyle = colours[kind];
       ctx.globalAlpha = landscape && SEE_THROUGH.has(kind) ? LAND_COVER_ON_LANDSCAPE : 1;
       ctx.beginPath();
       for (const a of list) {
@@ -195,7 +226,7 @@ export class Overlay {
 
     const minW = 0.8 / s; // keep thin lines at least ~0.8 px wide
     if (layers.water) {
-      ctx.strokeStyle = PALETTE.water;
+      ctx.strokeStyle = colours.water;
       for (const l of features.lines) {
         if (ROAD_RANK[l.kind] >= 0) continue;
         strokeLine(ctx, l, Math.max(l.widthM, minW));
@@ -205,16 +236,16 @@ export class Overlay {
     if (layers.roads) {
       const roads = features.lines.filter((l) => ROAD_RANK[l.kind] >= 0 && l.kind !== 'rail').sort((a, b) => ROAD_RANK[a.kind] - ROAD_RANK[b.kind]);
       // paths: no casing
-      ctx.strokeStyle = PALETTE.path;
+      ctx.strokeStyle = colours.path;
       for (const l of roads) if (l.kind === 'path') strokeLine(ctx, l, Math.max(l.widthM, minW));
       // casings first, then fills, so junctions merge cleanly
       const vehicular = roads.filter((l) => l.kind !== 'path');
       const casing = Math.max(4, 3 / s);
-      ctx.strokeStyle = PALETTE.roadCasing;
+      ctx.strokeStyle = colours.roadCasing;
       for (const l of vehicular) strokeLine(ctx, l, Math.max(l.widthM, minW) + casing);
-      ctx.strokeStyle = PALETTE.roadFill;
+      ctx.strokeStyle = colours.roadFill;
       for (const l of vehicular) strokeLine(ctx, l, Math.max(l.widthM, minW));
-      ctx.strokeStyle = PALETTE.rail;
+      ctx.strokeStyle = colours.rail;
       for (const l of features.lines) if (l.kind === 'rail') strokeLine(ctx, l, Math.max(l.widthM * 0.6, minW));
     }
     ctx.restore();

@@ -28,7 +28,7 @@ import type { PrintBuilding } from '../export/stl';
 import type { PrintRoad } from '../export/roads';
 import type { MapSheet } from '../export/streetMap';
 import { areaMask, waterMask } from '../export/water';
-import { landscapePixels, paintLandscape } from './landscape';
+import { landscapePixels, paintLandscape, shade } from './landscape';
 import { Overlay } from './overlay';
 import { TerrainModel } from './terrainMesh';
 
@@ -376,7 +376,7 @@ export class CityModel {
     if (sea) {
       this.seaFraction = seaShare(sea);
       this.flattenSea(sea);
-      // the sea is level now: no shading on waves the elevation data had
+      // the sea is level now: the ground's colours follow (no rock on waves the elevation data had)
       this.paintGround();
     }
     this.overlay.draw(features, this.grid.sizeM, this.layers);
@@ -389,16 +389,16 @@ export class CityModel {
   setGround(look: GroundLook, snowline: number | null): void {
     this.groundLook = look;
     this.snowline = snowline;
-    this.terrain.setWallTone(look);
+    this.terrain.setLook(look);
     this.refreshGround();
   }
 
   /**
-   * Paint the ground again and show it. The Landscape picture is made from the heights and shaded
-   * for the exaggeration, so it is painted again when the heights change (here) and once the
-   * exaggeration slider rests (main.ts): not on every step of the slider.
+   * Paint the ground again and show it. The Landscape picture is made from the heights alone (its
+   * light and shade come from the 3D view), so it is painted again when the heights, the look or
+   * the snow line change: never for the exaggeration slider.
    */
-  refreshGround(): void {
+  private refreshGround(): void {
     this.paintGround();
     this.overlay.draw(this.features, this.grid.sizeM, this.layers);
   }
@@ -407,12 +407,23 @@ export class CityModel {
     if (this.groundLook !== 'landscape') return this.overlay.setGround(null);
     const t0 = performance.now();
     const px = landscapePixels(this.grid, this.overlay.px);
-    this.overlay.setGround(paintLandscape(this.grid, px, { exaggeration: this.exaggeration, snowline: this.snowline }), px);
+    this.overlay.setGround(paintLandscape(this.grid, px, { snowline: this.snowline }), px);
     this.groundPaint = { px, paints: this.groundPaint.paints + 1, paintMs: performance.now() - t0 };
   }
 
   groundInfo(): GroundInfo {
     return { look: this.groundLook, snowline: this.snowline, ...this.groundPaint };
+  }
+
+  /**
+   * A spot of the ground (metres from the centre), for checks: its height in the scene, and the
+   * shading the Landscape look gives it there for the way the ground lies and the exaggeration.
+   */
+  groundSpot(e: number, n: number): { y: number; shade: number } {
+    const d = this.grid.sizeM / (this.grid.n - 1);
+    const gx = (sampleGrid(this.grid, e + d, n) - sampleGrid(this.grid, e - d, n)) / (2 * d);
+    const gy = (sampleGrid(this.grid, e, n + d) - sampleGrid(this.grid, e, n - d)) / (2 * d);
+    return { y: this.terrain.y(sampleGrid(this.grid, e, n)), shade: shade(gx, gy, this.exaggeration) };
   }
 
   /** The colour of the ground picture at a spot (metres from the centre), map layers included: red, green, blue. */

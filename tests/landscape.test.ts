@@ -5,12 +5,16 @@ import {
   gradients,
   groundColour,
   landscapePixels,
+  LIGHT,
   paintLandscape,
+  reliefShade,
   ROCK,
   rockShare,
   shade,
-  SHADE_GAIN,
-  SHADE_STRENGTH,
+  SHADE_DARK,
+  SHADE_DARK_GAIN,
+  SHADE_LIGHT,
+  SHADE_LIGHT_GAIN,
   slopeDegrees,
   SNOW,
   SNOWLINE_MAX,
@@ -20,7 +24,7 @@ import {
   tint,
   TINTS,
 } from '../src/scene/landscape';
-import { PALETTE } from '../src/scene/overlay';
+import { LAND_COVER_ON_LANDSCAPE, LANDSCAPE_PALETTE, PALETTE } from '../src/scene/overlay';
 import { decodeState, DEFAULT_STATE, encodeState, type ViewState } from '../src/state';
 
 /** A grid whose height is f(metres east, metres north) from the south-west corner. */
@@ -47,7 +51,13 @@ const luminance = ([r, g, b]: readonly number[]) => {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 };
 const pixel = (rgba: Uint8ClampedArray, px: number, x: number, y: number) => [...rgba.subarray((y * px + x) * 4, (y * px + x) * 4 + 4)];
-const NO_SNOW = { exaggeration: 1.5, snowline: null };
+const NO_SNOW = { snowline: null };
+const rgb = (hex: string) => {
+  const v = Number.parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+};
+/** The height of the last colour stop: from there up the colour stays. */
+const TOP = TINTS[TINTS.length - 1][0];
 
 describe('slope', () => {
   it('measures a plane tilted by 30° as 30°, whichever way it faces', () => {
@@ -81,11 +91,11 @@ describe('height colours', () => {
   it('change steadily with height: no jumps, and the same colour never comes twice', () => {
     let last = tint(-50);
     const seen = new Set<string>();
-    for (let h = 0; h <= 2600; h += 10) {
+    for (let h = 0; h <= TOP + 200; h += 10) {
       const c = tint(h);
       // 10 m of height never moves a colour by more than a shade
       for (let k = 0; k < 3; k++) expect(Math.abs(c[k] - last[k])).toBeLessThan(1.5);
-      if (h > 0 && h <= 2400) {
+      if (h > 0 && h <= TOP) {
         const key = c.map((v) => v.toFixed(2)).join();
         expect(seen.has(key), `${h} m`).toBe(false);
         seen.add(key);
@@ -96,37 +106,74 @@ describe('height colours', () => {
 
   it('get darker with every step up, so the heights read without telling hues apart', () => {
     let last = luminance(tint(0));
-    for (let h = 50; h <= 2400; h += 50) {
+    for (let h = 50; h <= TOP; h += 50) {
       const l = luminance(tint(h));
       expect(l, `${h} m`).toBeLessThan(last);
       last = l;
     }
-    // and each named stop is clearly darker than the one below, the lowland pair aside
+    // and each named stop is clearly darker than the one below
     const stops = TINTS.map(([, c]) => luminance(c));
-    for (let k = 2; k < stops.length; k++) expect(stops[k - 1] - stops[k]).toBeGreaterThan(0.04);
+    for (let k = 1; k < stops.length; k++) expect(stops[k - 1] - stops[k], `stop ${k}`).toBeGreaterThan(0.04);
   });
 
   it('are in metres above sea level, not stretched over the square', () => {
-    expect(tint(0)).toEqual([...TINTS[0][1]]);
-    expect(tint(800)).toEqual([...TINTS[2][1]]);
-    expect(tint(1200)).toEqual(TINTS[2][1].map((v, k) => (v + TINTS[3][1][k]) / 2));
+    for (const [h, c] of TINTS) expect(tint(h)).toEqual([...c]);
+    const [[h0, c0], [h1, c1]] = [TINTS[2], TINTS[3]];
+    expect(tint((h0 + h1) / 2)).toEqual(c0.map((v, k) => (v + c1[k]) / 2));
     // below the sea and above the last stop the colour stays
     expect(tint(-400)).toEqual(tint(0));
-    expect(tint(8000)).toEqual(tint(2400));
+    expect(tint(8000)).toEqual(tint(TOP));
     expect(tint(Number.NaN)).toEqual(tint(0));
   });
 
-  it('are muted and keep clear of the water’s blue', () => {
-    const water = Number.parseInt(PALETTE.water.slice(1), 16);
-    const [wr, , wb] = [(water >> 16) & 255, (water >> 8) & 255, water & 255];
-    expect(wb).toBeGreaterThan(wr); // the water is blue: more blue than red
-    for (const c of [...TINTS.map(([, x]) => x), ROCK, SNOW]) {
+  it('are the clear colours of a relief map, none of them pale or loud', () => {
+    for (const [h, c] of TINTS) {
       const [r, g, b] = c;
-      // never bluish: blue is the weakest of the three, or the colour is a near-neutral grey or white
-      expect(b <= r && b <= g).toBe(true);
-      // muted: the strongest and the weakest channel stay close
-      expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(70);
+      // not pale: well below white; not dark either
+      expect(luminance(c), `${h} m`).toBeLessThan(0.62);
+      expect(luminance(c), `${h} m`).toBeGreaterThan(0.2);
+      // a colour, not a grey; but a muted one
+      expect(Math.max(r, g, b) - Math.min(r, g, b), `${h} m`).toBeGreaterThan(25);
+      expect(Math.max(r, g, b) - Math.min(r, g, b), `${h} m`).toBeLessThan(70);
     }
+  });
+
+  it('keep clear of the water’s blue, in both looks', () => {
+    for (const water of [PALETTE.water, LANDSCAPE_PALETTE.water!]) {
+      const [wr, , wb] = rgb(water);
+      expect(wb).toBeGreaterThan(wr + 40); // the water is blue: much more blue than red
+    }
+    // never bluish: blue is the weakest of the three, in ground, rock and snow alike
+    for (const [r, g, b] of [...TINTS.map(([, x]) => x), ROCK, SNOW]) expect(b <= r && b <= g).toBe(true);
+  });
+});
+
+describe('the map layers on the Landscape ground', () => {
+  const over = (top: string, under: readonly number[]) => rgb(top).map((v, k) => LAND_COVER_ON_LANDSCAPE * v + (1 - LAND_COVER_ON_LANDSCAPE) * under[k]);
+
+  it('have a water that stands out from every height colour, and from snow', () => {
+    const water = rgb(LANDSCAPE_PALETTE.water!);
+    for (const c of [...TINTS.map(([, x]) => x), ROCK, SNOW]) {
+      // told apart by blue against yellow, which red-green colour blindness leaves alone
+      expect(water[2] - water[0] - (c[2] - c[0])).toBeGreaterThan(80);
+    }
+    // deeper than the water of the plain look
+    expect(luminance(water)).toBeLessThan(luminance(rgb(PALETTE.water)) - 0.15);
+  });
+
+  it('show woods darker than parks, and both darker than the ground they lie on', () => {
+    for (const [h, ground] of TINTS) {
+      const park = over(LANDSCAPE_PALETTE.green!, ground);
+      const wood = over(LANDSCAPE_PALETTE.forest!, ground);
+      expect(luminance(wood), `woods at ${h} m`).toBeLessThan(luminance(park));
+      // up to the tree line: darker than the ground, so they show without their green
+      if (h <= 1900) expect(luminance(wood), `woods at ${h} m`).toBeLessThan(luminance(ground) - 0.02);
+      if (h <= 600) expect(luminance(park), `parks at ${h} m`).toBeLessThan(luminance(ground));
+    }
+  });
+
+  it('leave roads, squares, sand and paths as in the plain look', () => {
+    expect(Object.keys(LANDSCAPE_PALETTE).sort()).toEqual(['farmland', 'forest', 'green', 'water']);
   });
 });
 
@@ -141,9 +188,8 @@ describe('rock', () => {
   });
 
   it('replaces the height colour on a steep face', () => {
-    const face = groundColour(900, tan(50), 0, { exaggeration: 1, snowline: null });
-    const s = shade(tan(50), 0, 1);
-    for (let k = 0; k < 3; k++) expect(face[k]).toBeCloseTo(ROCK[k] * s, 6);
+    const face = groundColour(900, tan(50), 0, NO_SNOW);
+    for (let k = 0; k < 3; k++) expect(face[k]).toBeCloseTo(ROCK[k], 6);
   });
 });
 
@@ -173,7 +219,7 @@ describe('snow', () => {
   });
 
   it('turns level high ground white', () => {
-    const c = groundColour(3600, 0, 0, { exaggeration: 1.5, snowline: 3000 });
+    const c = groundColour(3600, 0, 0, { snowline: 3000 });
     expect(c).toEqual([...SNOW]);
     expect(luminance(c)).toBeGreaterThan(luminance(tint(0)));
   });
@@ -200,60 +246,82 @@ describe('snow', () => {
 });
 
 describe('shading', () => {
+  /** A slope of `deg` degrees as shown, facing `turn` degrees away from the light (0: toward it). */
+  const slope = (deg: number, turn: number) => {
+    // the light comes from the north-west: 135° from east, counter-clockwise
+    const facing = ((135 + turn) * Math.PI) / 180;
+    // ground that faces a direction falls toward it: it rises the other way
+    return [-tan(deg) * Math.cos(facing), -tan(deg) * Math.sin(facing)] as const;
+  };
+
   it('leaves level ground as it is, at any exaggeration', () => {
     for (const ex of [1, 1.5, 3, 5]) expect(shade(0, 0, ex)).toBe(1);
+    expect(reliefShade(1)).toBe(1);
   });
 
-  it('is the same everywhere on a flat grid', () => {
-    const px = 32;
-    const rgba = paintLandscape(grid(17, 2000, () => 320), px, { exaggeration: 2, snowline: 3000 });
-    const first = pixel(rgba, px, 0, 0);
-    expect(first).toEqual([...tint(320).map(Math.round), 255]);
-    for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) expect(pixel(rgba, px, x, y)).toEqual(first);
-  });
-
-  it('comes from the north-west: slopes facing it are lighter, slopes turned away darker', () => {
+  it('comes from the north-west, 45° up: slopes facing it are lighter, slopes turned away darker', () => {
+    expect(LIGHT[0]).toBeLessThan(0); // from the west
+    expect(LIGHT[1]).toBeGreaterThan(0); // and the north
+    expect(Math.hypot(...LIGHT)).toBeCloseTo(1, 9);
+    expect(LIGHT[2]).toBeCloseTo(Math.SQRT1_2, 9);
     // ground rising toward the south-east faces north-west
     const facing = shade(0.3, -0.3, 1);
     const away = shade(-0.3, 0.3, 1);
     expect(facing).toBeGreaterThan(1);
     expect(away).toBeLessThan(1);
+    // the same slopes, named by the way they face
+    const deg = (Math.atan(0.3 * Math.SQRT2) * 180) / Math.PI;
+    expect(slope(deg, 0)[0]).toBeCloseTo(0.3, 9);
+    expect(slope(deg, 0)[1]).toBeCloseTo(-0.3, 9);
+    expect(shade(...slope(deg, 0), 1)).toBeCloseTo(facing, 9);
+    expect(shade(...slope(deg, 180), 1)).toBeCloseTo(away, 9);
     // across the light, a slope is only a little darker
     expect(shade(0.3, 0.3, 1)).toBeLessThan(1);
     expect(shade(0.3, 0.3, 1)).toBeGreaterThan(away);
   });
 
-  it('shades gentle ground like a hillshade of 30 %, and no ground by more than 15 %', () => {
-    // a slope of 5 % toward the light and away from it: the difference a 30 % hillshade makes
-    const d = 0.05 * Math.SQRT1_2;
-    const light = (gx: number, gy: number) => (-gx * -0.5 - gy * 0.5 + Math.SQRT1_2) / Math.hypot(gx, gy, 1) / Math.SQRT1_2;
-    expect(shade(d, -d, 1) - shade(-d, d, 1)).toBeCloseTo(0.3 * (light(d, -d) - light(-d, d)), 3);
-    expect(SHADE_STRENGTH * SHADE_GAIN).toBeCloseTo(0.3, 9);
+  it('darkens by 34 % at most and lightens by 16 % at most', () => {
+    expect(SHADE_DARK).toBeCloseTo(0.34, 9);
+    expect(SHADE_LIGHT).toBeCloseTo(0.16, 9);
     for (const ex of [1, 2, 5]) {
       for (let a = 0; a < 360; a += 15) {
         for (const rise of [0.05, 0.4, 1, 4]) {
           const s = shade(rise * Math.cos((a * Math.PI) / 180), rise * Math.sin((a * Math.PI) / 180), ex);
-          expect(s).toBeGreaterThan(1 - SHADE_STRENGTH);
-          expect(s).toBeLessThan(1 + SHADE_STRENGTH);
+          expect(s).toBeGreaterThan(1 - SHADE_DARK);
+          expect(s).toBeLessThan(1 + SHADE_LIGHT);
         }
       }
     }
+    // a cliff turned right away comes close to the most; one that faces the light squarely too
+    expect(shade(...slope(80, 180), 1)).toBeLessThan(1 - SHADE_DARK * 0.97);
+    expect(shade(...slope(45, 0), 1)).toBeGreaterThan(1 + SHADE_LIGHT * 0.75);
   });
 
-  it('leaves slopes the light does not reach to the 3D view’s own shadow', () => {
-    // a cliff turned away from the light gets none: no shading on top of the view's
-    expect(shade(-3, 3, 1)).toBe(1);
-    expect(shade(-1, 1, 1.5)).toBe(1);
-    // with the view's light (a sun of 2.4 at 45° and 1.35 from the sky, viewer.ts), a slope that
-    // turns further from the sun still comes out darker, never lighter: the two fit together
-    let last = Infinity;
-    for (let rise = 0; rise <= 1.6; rise += 0.02) {
-      const g = rise * Math.SQRT1_2;
-      const lit = Math.max(0, (g * -0.5 - g * 0.5 + Math.SQRT1_2) / Math.hypot(g, g, 1));
-      const shown = shade(-g, g, 1) * (1.35 + 2.4 * lit);
-      expect(shown, `rise ${rise.toFixed(2)}`).toBeLessThanOrEqual(last);
-      last = shown;
+  it('shows gentle ground clearly: a street that climbs 5 % is about 3 % darker or 2 % lighter', () => {
+    const away = shade(...slope(Math.atan(0.05) * (180 / Math.PI), 180), 1);
+    const toward = shade(...slope(Math.atan(0.05) * (180 / Math.PI), 0), 1);
+    expect(1 - away).toBeGreaterThan(0.02);
+    expect(1 - away).toBeLessThan(0.04);
+    expect(toward - 1).toBeGreaterThan(0.012);
+    expect(toward - 1).toBeLessThan(0.03);
+    // near level ground the shading grows with the light, as fast as the two gains say
+    const d = 1e-4;
+    expect((1 - reliefShade(1 - d)) / d).toBeCloseTo(SHADE_DARK * SHADE_DARK_GAIN, 3);
+    expect((reliefShade(1 + d) - 1) / d).toBeCloseTo(SHADE_LIGHT * SHADE_LIGHT_GAIN, 3);
+  });
+
+  it('keeps changing all the way round, so a mountainside turned from the light is not one flat shadow', () => {
+    // the more light, the lighter: over the whole range, slopes the light cannot reach included
+    let last = -Infinity;
+    for (let light = -Math.SQRT2; light <= Math.SQRT2; light += 0.01) {
+      const s = reliefShade(light);
+      expect(s, `light ${light.toFixed(2)}`).toBeGreaterThan(last);
+      last = s;
     }
+    // a 50° face turned right away, half away and across the light: three different tones
+    const [right, half, across] = [180, 135, 90].map((turn) => shade(...slope(50, turn), 1));
+    expect(half - right).toBeGreaterThan(0.004);
+    expect(across - half).toBeGreaterThan(0.05);
   });
 
   it('follows the terrain exaggeration', () => {
@@ -261,30 +329,33 @@ describe('shading', () => {
     expect(shade(0.05, -0.05, 3)).toBeGreaterThan(shade(0.05, -0.05, 1));
   });
 
-  it('uses the slope as shown, but rock and snow by the real slope', () => {
-    // 20° of real slope is no rock, however much the terrain is exaggerated
-    const flatLook = groundColour(500, tan(20), 0, { exaggeration: 1, snowline: null });
-    const steepLook = groundColour(500, tan(20), 0, { exaggeration: 5, snowline: null });
+  it('is not in the ground picture: that has the colours only, whatever the slope faces', () => {
+    // 20° of real slope is no rock; turned to the light or away, the picture's colour is the height's
     const base = tint(500);
-    for (let k = 0; k < 3; k++) {
-      expect(flatLook[k] / base[k]).toBeCloseTo(shade(tan(20), 0, 1), 6);
-      expect(steepLook[k] / base[k]).toBeCloseTo(shade(tan(20), 0, 5), 6);
-    }
+    for (const turn of [0, 90, 180]) expect(groundColour(500, ...slope(20, turn), NO_SNOW)).toEqual(base);
   });
 });
 
 describe('the ground picture', () => {
+  it('is the same everywhere on a flat grid', () => {
+    const px = 32;
+    const rgba = paintLandscape(grid(17, 2000, () => 320), px, { snowline: 3000 });
+    const first = pixel(rgba, px, 0, 0);
+    expect(first).toEqual([...tint(320).map(Math.round), 255]);
+    for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) expect(pixel(rgba, px, x, y)).toEqual(first);
+  });
+
   it('has a pixel for every spot, opaque, with north at the top and east on the right', () => {
     const px = 16;
-    // gentle ground (no rock), as good as unshaded: 100 m in the south, 2,300 m in the north
-    const north = paintLandscape(grid(9, 100000, (_e, nm) => 100 + nm * 0.022), px, { exaggeration: 0.0001, snowline: null });
+    // gentle ground (no rock): 100 m in the south, 2,300 m in the north
+    const north = paintLandscape(grid(9, 100000, (_e, nm) => 100 + nm * 0.022), px, NO_SNOW);
     expect(north.length).toBe(px * px * 4);
     for (let k = 3; k < north.length; k += 4) expect(north[k]).toBe(255);
     // higher is darker: the top row is the north
     expect(luminance(pixel(north, px, 8, 0))).toBeLessThan(luminance(pixel(north, px, 8, px - 1)));
     expect(pixel(north, px, 0, 5)).toEqual(pixel(north, px, px - 1, 5));
     // and the same toward the east: the last column
-    const east = paintLandscape(grid(9, 100000, (e) => 100 + e * 0.022), px, { exaggeration: 0.0001, snowline: null });
+    const east = paintLandscape(grid(9, 100000, (e) => 100 + e * 0.022), px, NO_SNOW);
     expect(luminance(pixel(east, px, px - 1, 8))).toBeLessThan(luminance(pixel(east, px, 0, 8)));
     expect(pixel(east, px, 5, 0)).toEqual(pixel(east, px, 5, px - 1));
   });
@@ -292,7 +363,7 @@ describe('the ground picture', () => {
   it('takes each pixel’s height from the grid between its points', () => {
     const px = 8;
     // a gentle ramp from 0 m in the west to 1,600 m in the east
-    const rgba = paintLandscape(grid(5, 16000, (e) => e / 10), px, { exaggeration: 0.0001, snowline: null });
+    const rgba = paintLandscape(grid(5, 16000, (e) => e / 10), px, NO_SNOW);
     for (let x = 0; x < px; x++) {
       const want = tint(((x + 0.5) / px) * 1600);
       const got = pixel(rgba, px, x, 3);
@@ -306,7 +377,7 @@ describe('the ground picture', () => {
     const g = grid(n, 3000, (e, nm) => 1500 + 1100 * Math.sin(e / 310) * Math.cos(nm / 270) + 300 * Math.sin((e + nm) / 90));
     const { gx, gy } = gradients(g);
     const px = 96;
-    for (const opts of [{ exaggeration: 1.5, snowline: 1300 }, { exaggeration: 4, snowline: null }]) {
+    for (const opts of [{ snowline: 1300 }, { snowline: null }]) {
       const rgba = paintLandscape(g, px, opts);
       let rocky = 0;
       let snowy = 0;
@@ -336,12 +407,11 @@ describe('the ground picture', () => {
     const px = 64;
     // a ridge along the north–south axis: 2,000 m at the west and east edges, 3,600 m on top, 58° sides
     const g = grid(65, 2000, (e) => 3600 - Math.abs(e - 1000) * 1.6);
-    const rgba = paintLandscape(g, px, { exaggeration: 1, snowline: 3000 });
+    const rgba = paintLandscape(g, px, { snowline: 3000 });
     const top = pixel(rgba, px, 32, 32);
     const low = pixel(rgba, px, 2, 32);
-    // the foot of the ridge is below the snow line and steep: rock, shaded, no snow
-    const s = shade(1.6, 0, 1);
-    expect(low.slice(0, 3)).toEqual(ROCK.map((v) => Math.round(v * s)));
+    // the foot of the ridge is below the snow line and steep: rock, no snow
+    expect(low.slice(0, 3)).toEqual([...ROCK]);
     // near the top there is snow, though less than on level ground: lighter than rock, darker than snow
     expect(luminance(top)).toBeGreaterThan(luminance(low));
   });
