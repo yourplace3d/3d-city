@@ -5,9 +5,9 @@
  * only drawn where readings say something.
  *
  * The puffs drift slowly around where they stand and breathe a little, and patches of cloud pass
- * over them: a puff thickens as a patch comes and thins as it goes, never past what its reading
- * allows. So the clouds move, but the readings stay where they were measured. The drift is not the
- * wind (the sensors don't know it).
+ * over them with the wind (`shift`, moved by the Air layer from DWD's wind): a puff thickens as a
+ * patch comes and thins as it goes, never past what its reading allows. So the clouds move, but the
+ * readings stay where they were measured.
  *
  * One instanced mesh of camera-facing quads; the drift runs in the vertex shader, so a frame
  * costs one uniform, also on a tablet.
@@ -22,6 +22,7 @@ import {
   Mesh,
   PlaneGeometry,
   ShaderMaterial,
+  Vector2,
 } from 'three';
 import { airClass } from '../match/air';
 import type { ModelSurface } from '../types';
@@ -44,6 +45,15 @@ export interface Puff {
 
 /** puffs per side of the square, two to a cell (one higher) */
 export const CLOUD_CELLS = 13;
+
+/**
+ * Where wind from a direction (degrees, 0 north, 90 east) carries the clouds, in scene metres a
+ * second (x east, z south): it blows away from where it comes from.
+ */
+export function windDrift(fromDeg: number, speedMs: number): [number, number] {
+  const a = (fromDeg * Math.PI) / 180;
+  return [-Math.sin(a) * speedMs, Math.cos(a) * speedMs];
+}
 
 /** A small, repeatable random sequence, so a place's clouds look the same each time. */
 function random(seed: number): () => number {
@@ -120,6 +130,7 @@ const VERTEX = /* glsl */ `
 uniform float uTime;
 uniform float uDrift;
 uniform float uPatch;
+uniform vec2 uShift;
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -150,8 +161,8 @@ void main() {
   gl_Position = projectionMatrix * mv;
   vUv = uv;
   vColour = aColour;
-  // patches of cloud passing over: one crosses the square in about a minute
-  vec2 q = aAt.xz * uPatch + vec2(t * 0.05, t * 0.018);
+  // patches of cloud passing over, carried by the wind
+  vec2 q = aAt.xz * uPatch - uShift;
   float cover = noise(q) * 0.65 + noise(q * 2.1 + 7.3) * 0.35;
   vColour.a *= mix(0.12, 1.0, smoothstep(0.3, 0.7, cover)) * (0.85 + 0.15 * sin(t * 0.13 + seed * 17.0));
   // lit from above: the top of a puff on screen is lighter
@@ -207,6 +218,7 @@ export class AirClouds {
         uDrift: { value: (sizeM / CLOUD_CELLS) * 0.35 },
         // a patch is about a third of the square across
         uPatch: { value: 3 / sizeM },
+        uShift: { value: new Vector2() },
         uMap: { value: puffTexture() },
       },
       vertexShader: VERTEX,
@@ -226,6 +238,11 @@ export class AirClouds {
   /** Seconds since the clouds came: where each puff has drifted to. */
   set time(s: number) {
     this.mesh.material.uniforms.uTime.value = s;
+  }
+
+  /** How far the wind has carried the patches of cloud, in scene metres (x east, z south). */
+  setShift(x: number, z: number): void {
+    (this.mesh.material.uniforms.uShift.value as Vector2).set(x, z).multiplyScalar(this.mesh.material.uniforms.uPatch.value);
   }
 
   place(surface: ModelSurface): void {

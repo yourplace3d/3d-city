@@ -10,7 +10,7 @@
  * asked for while a layer is off, and that the panel fits a phone.
  */
 
-import { noiseMapPng, sensorAnswer, streetAirAnswer } from './fixtures/environment.mjs';
+import { noiseMapPng, sensorAnswer, streetAirAnswer, weatherAnswer } from './fixtures/environment.mjs';
 import { no2GeoJson, noiseZip, sensorsCsv } from './fixtures/owndata.mjs';
 
 /** the made-up world's cities */
@@ -21,7 +21,7 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
   await routeAll(ctx);
   const cors = { 'access-control-allow-origin': '*' };
-  const asked = { noise: [], sensors: [], streets: [] };
+  const asked = { noise: [], sensors: [], streets: [], weather: [] };
   await ctx.route(/geodienste\.hamburg\.de\/wms_strategische_laermkarten|gdi\.berlin\.de\/services\/wms\/ua_stratlaerm_2022/, (route) => {
     asked.noise.push(route.request().url());
     route.fulfill({ status: 200, contentType: 'image/png', headers: cors, body: noiseMapPng(route.request().url()) });
@@ -32,6 +32,12 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
     // Stuttgart has no sensor in the square, one 2.6 km away
     const lat = Number(/box=([-\d.]+)/.exec(url)?.[1]);
     route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(sensorAnswer(url, { far: lat < 50 })) });
+  });
+  await ctx.route(/api\.brightsky\.dev\//, (route) => {
+    const url = route.request().url();
+    asked.weather.push(url);
+    const { status, body } = weatherAnswer(url);
+    route.fulfill({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
   });
   await ctx.route(/gdi\.berlin\.de\/services\/wfs\/ua_luftbelastung_verkehr_2020_2025/, (route) => {
     asked.streets.push(route.request().url());
@@ -102,6 +108,16 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   expect(/PM2\.5 now: 16 µg\/m³ in the middle of 6 sensors/.test(await text('#air-summary')) && (await page.locator('#air-scale li').count()) === 5, `the panel gives the median and a key (${await text('#air-summary')})`);
   expect(/Nearest sensor to the pin: [\d.]+ µg\/m³, [\d,]+ m away\./.test(await text('#air-pin')), `and the sensor nearest the pin (${await text('#air-pin')})`);
   expect(/Fine dust: Sensor\.Community \(ODbL 1\.0\)/.test(await text('#air-credit')) && /PM2\.5 now/.test(await text('#describe')), 'Sensor.Community is credited, and the description says what the air is like');
+  await page.waitForFunction(() => window.__yourPlace.air().weather !== null, null, { timeout: 10000 }).catch(() => undefined);
+  a = await air();
+  expect(
+    asked.weather.length === 1 && /current_weather\?lat=53\.55&lon=9\.99$/.test(asked.weather[0]) && a.weather?.measured && a.flow[0] > 0 && a.flow[1] === 0,
+    `the weather at the square is asked for once, its centre rounded to a kilometre, and the clouds drift east with the west wind (${asked.weather[0]?.split('dev/')[1]}, flow ${a.flow})`,
+  );
+  expect(
+    /^Wind from the west, 18 km\/h, humidity 92 % \(DWD station Hamburg-Fuhlsbuettel, \d\d:\d\d\)\. That’s humid enough for the sensors to read too high\.$/.test(await text('#air-weather')) && /Weather: Deutscher Wetterdienst, via Bright Sky/.test(await text('#air-credit')),
+    `the panel says the wind and humidity, warns of fog, and credits the DWD (${await text('#air-weather')})`,
+  );
   expect(a.clouds?.puffs > 100 && a.clouds.shown && a.around === 1 && a.edge === 0 && (await page.isChecked('#air-clouds')), `clouds drift over the square, from the sensors in and around it; with six inside, none is shown at the edge (${JSON.stringify(a.clouds)}, edge ${a.edge})`);
   await page.waitForTimeout(400);
   const drifted = (await air()).clouds?.time;
@@ -122,6 +138,12 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
     `a square with no sensor shows the nearest at its edge, says how far it is, and clouds reach in from it (${await text('#air-summary')}, edge ${a.edge})`,
   );
   expect(/Nearest sensor to the pin: 7\.5 µg\/m³, 2\.6 km away\./.test(await text('#air-pin')), `the pin's nearest sensor is the one outside (${await text('#air-pin')})`);
+  a = await air();
+  expect(
+    asked.weather.length === 3 && /weather\?lat=48\.78&lon=9\.18&date=/.test(asked.weather[2]) && a.weather?.measured === false && a.flow[0] === 0 && a.flow[1] > 0 &&
+      /^Wind from the north, 11 km\/h, humidity 81 % \(DWD forecast for Stuttgart\/Echterdingen, \d\d:\d\d\)\. Rain and snow wash dust out of the air\.$/.test(await text('#air-weather')),
+    `with no wind measured near, the DWD's forecast for the hour: its north wind carries the clouds south, and rain is mentioned (${await text('#air-weather')}, flow ${a.flow})`,
+  );
   // ---- looking further out
   const before = asked.sensors.length;
   expect((await page.isVisible('#air-find-btn')) && (await page.getAttribute('#air-find-btn', 'class')).includes('btn-primary'), 'with no sensor in the square, looking further out is the way on');

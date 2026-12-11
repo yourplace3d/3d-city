@@ -82,7 +82,12 @@ shows over whichever layer you pick.
   discs coloured against the WHO's guideline, with the median of the square. Clouds drift over it
   (`src/data/display/airClouds.ts`): the readings of the sensors in and up to 3 km around the square,
   spread by inverse distance weighting, thicker and darker where the air is dirtier, fading 2–4.5 km from
-  the nearest sensor; drawn as one instanced mesh whose drift runs in the shader. A square with fewer than
+  the nearest sensor; drawn as one instanced mesh whose drift runs in the shader. They drift with the wind,
+  ten times as fast (`src/data/sources/weather.ts`): the German weather service's (DWD) open data through
+  [Bright Sky](https://brightsky.dev/), which reads DWD's server and answers browsers (DWD's own server
+  sends no CORS header). In Germany what a station measured in the last half hour, elsewhere DWD's MOSMIX
+  forecast for the hour (about 5,400 places worldwide). The panel names the station, the wind and the
+  humidity, and warns when it's humid enough for the sensors to read too high, or when rain washes dust out. A square with fewer than
   three sensors shows the nearest outside at its edge; "Find sensors further out" lists the nearest up to
   30 km away and opens one. They aren't official stations: in fog they read too high, so readings at
   85 % humidity or more get a dashed rim. In Berlin also **NO₂ per street**: the city's model of the
@@ -241,7 +246,9 @@ Design notes:
   Berlin, [Umweltatlas](https://www.berlin.de/umweltatlas/) (strategic noise maps 2022; traffic air
   pollution 2020/2025), [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0).
 - Fine dust: [Sensor.Community](https://sensor.community/),
-  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each is credited in the panel and on images.
+  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+- Wind and humidity: [Deutscher Wetterdienst](https://www.dwd.de/) open data, via
+  [Bright Sky](https://brightsky.dev/). Each is credited in the panel and on images.
 - Photon, Nominatim and Overpass are shared community services with fair-use limits. If the app gets
   very popular, the address search should move to an own or paid geocoder.
 
@@ -265,7 +272,8 @@ corners, as the traffic layer does; the other sources are links you open yoursel
 is read from the JRC's file on Amazon S3, only the parts for the square shown, so that server learns
 which part of the world is looked at. With Noise on in Hamburg or Berlin (and no noise map of your own
 shown), the square's corners go to that city's noise map server; with Air on, the square's corners (and 3 km around) go to Sensor.Community's
-server (12 km, then 30 km around after "Find sensors further out"), and for NO₂ in Berlin to the Berlin environmental atlas's map server.
+server (12 km, then 30 km around after "Find sensors further out"), the square's centre rounded to about a
+kilometre goes to Bright Sky for the weather, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
 
 ## Known limitations
 

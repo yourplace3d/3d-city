@@ -20,12 +20,13 @@ import type { CityModel } from '../scene/cityModel';
 import type { Viewer } from '../scene/viewer';
 import type { AirKind } from '../state';
 import { fetchSensors, SENSOR_ATTRIBUTION, type AirSensor } from '../data/sources/sensorCommunity';
+import { fetchWeather, WEATHER_ATTRIBUTION, type Weather } from '../data/sources/weather';
 import { BERLIN_AIR_ATTRIBUTION, BERLIN_AIR_DEMO, fetchStreetAir, streetAirCovers, type StreetAir } from '../data/sources/berlinAir';
-import { airField, compass, median, nearestSensor, nearestStreet, NO2_BREAKS, NO2_EU_LIMIT, PM25_BREAKS, REACH, sensorsInSquare, streetsInSquare, type SensorPoint, type StreetPiece } from '../data/match/air';
+import { airField, compass, HUMID, median, nearestSensor, nearestStreet, NO2_BREAKS, NO2_EU_LIMIT, PM25_BREAKS, REACH, sensorsInSquare, streetsInSquare, type SensorPoint, type StreetPiece } from '../data/match/air';
 import { airColumns, pointsFromFile, streetsFromFile, type AirColumn } from '../data/match/airFile';
 import { cutGeoFiles, type GeoCut } from '../data/sources/geoFile';
 import { AIR_COLOURS, AirSensorsDisplay, AirStreetsDisplay, type EdgeSensor } from '../data/display/air';
-import { AirClouds, cloudPuffs } from '../data/display/airClouds';
+import { AirClouds, cloudPuffs, windDrift } from '../data/display/airClouds';
 import type { Attribution } from '../data/types';
 import { middleOf, OwnFileBlock, ownProblem } from './ownFile';
 
@@ -59,6 +60,14 @@ const FIND_STEPS_M = [12_000, 30_000];
 const FIND_COUNT = 6;
 /** The clouds are drawn at most this often (ms): they drift slowly. */
 const CLOUD_FRAME_MS = 33;
+/** The weather is asked for again after this long (DWD measures every half hour). */
+const WEATHER_CACHE_MS = 30 * 60_000;
+/** The clouds drift this many times as fast as the wind, so it shows. */
+const WIND_SPEEDUP = 10;
+/** Under this (km/h) the air is calm, and the clouds only breathe. */
+const CALM_KMH = 2;
+/** DWD's words for rain, sleet, snow and the like: they wash dust out of the air. */
+const WET = new Set(['rain', 'sleet', 'snow', 'hail', 'thunderstorm']);
 
 /** A sensor further out, as the panel lists it. */
 interface FoundSensor {
@@ -123,6 +132,12 @@ export class AirController {
   private found: { center: LngLat; sizeM: number; sensors: FoundSensor[]; reachKm: number } | null = null;
   private finding: 'idle' | 'busy' | 'failed' = 'idle';
   private findAbort: AbortController | null = null;
+  /** how far the wind has carried the clouds (scene metres, x east, z south) */
+  private cloudShift: [number, number] = [0, 0];
+  /** the weather at the square (DWD via Bright Sky), for the place it was asked for; null while unknown */
+  private weather: { key: string; at: number; w: Weather | null } | null = null;
+  private weatherAbort: AbortController | null = null;
+  private weatherKey = '';
 
   constructor(private readonly host: AirHost) {
     $('air-retry').addEventListener('click', () => {
@@ -176,9 +191,13 @@ export class AirController {
       if (!c || this.still.matches) return;
       this.cloudWait += Math.min(dt, 100);
       if (this.cloudWait < CLOUD_FRAME_MS) return;
-      this.cloudTime += this.cloudWait / 1000;
+      const s = this.cloudWait / 1000;
+      this.cloudTime += s;
       this.cloudWait = 0;
+      const [fx, fz] = this.flow();
+      this.cloudShift = [this.cloudShift[0] + fx * s, this.cloudShift[1] + fz * s];
       c.time = this.cloudTime;
+      c.setShift(...this.cloudShift);
       host.viewer.requestRender();
     });
     this.syncPanel();
@@ -193,6 +212,9 @@ export class AirController {
       this.findAbort?.abort();
       this.findAbort = null;
       this.finding = 'idle';
+      this.weatherAbort?.abort();
+      this.weatherAbort = null;
+      this.weatherKey = '';
       this.detach();
       this.syncPanel();
       this.host.viewer.requestRender();
@@ -374,10 +396,14 @@ export class AirController {
       const all = [...inside, ...around];
       const puffs = cloudPuffs(airField(all, REACH[this.kind]), model.sizeM, this.breaks()[this.breaks().length - 1] * 1.2);
       const clouds = puffs.length ? new AirClouds(puffs, model.sizeM, this.breaks(), AIR_COLOURS) : null;
-      if (clouds) clouds.time = this.cloudTime;
+      if (clouds) {
+        clouds.time = this.cloudTime;
+        clouds.setShift(...this.cloudShift);
+      }
       const sensors = new AirSensorsDisplay(inside, inside.map((s) => reading(s.value)), model.sizeM, edge, clouds);
       sensors.cloudsShown = this.clouds;
       overlay = sensors;
+      this.loadWeather();
     } else return;
     this.display = { model, overlay };
     if (overlay instanceof AirStreetsDisplay) overlay.picked = this.pinStreet();
@@ -405,6 +431,67 @@ export class AirController {
   private shownDisplay(): { model: CityModel; overlay: AirSensorsDisplay | AirStreetsDisplay } | null {
     const d = this.display;
     return this.on && d && d.model === this.host.model() ? d : null;
+  }
+
+  /** The place the weather is asked for: the square's centre, to about a kilometre. */
+  private weatherPlace(): string {
+    const c = this.last?.center;
+    return c ? `${c.lat.toFixed(2)}|${c.lon.toFixed(2)}` : '';
+  }
+
+  /** Ask for the wind and humidity at the square, unless known (or asked) already. */
+  private loadWeather(): void {
+    const center = this.last?.center;
+    const key = this.weatherPlace();
+    if (!center || !key) return;
+    if (this.weather?.key === key && Date.now() - this.weather.at < WEATHER_CACHE_MS) return;
+    if (this.weatherKey === key) return;
+    this.weatherAbort?.abort();
+    const ac = new AbortController();
+    this.weatherAbort = ac;
+    this.weatherKey = key;
+    const done = (w: Weather | null) => {
+      if (this.weatherAbort !== ac) return;
+      this.weatherAbort = null;
+      this.weatherKey = '';
+      this.weather = { key, at: Date.now(), w };
+      this.syncPanel();
+    };
+    fetchWeather(center, ac.signal).then(done, (err) => {
+      if (ac.signal.aborted) return;
+      console.warn('The weather could not be loaded', err);
+      done(null);
+    });
+  }
+
+  /** The weather at the square shown, once known; undefined while it's being asked for. */
+  private weatherHere(): Weather | null | undefined {
+    const w = this.weather;
+    return w && w.key === this.weatherPlace() ? w.w : undefined;
+  }
+
+  /** Where the clouds drift (scene metres a second, x east, z south): with the wind, sped up; slowly east where it isn't known. */
+  private flow(): [number, number] {
+    const w = this.weatherHere();
+    if (w?.windKmh == null || w.windFrom == null) {
+      const size = this.host.model()?.sizeM ?? 2000;
+      return [size / 60, size / 160];
+    }
+    if (w.windKmh < CALM_KMH) return [0, 0];
+    return windDrift(w.windFrom, (w.windKmh / 3.6) * WIND_SPEEDUP);
+  }
+
+  /** The panel's line about the weather, or '' while it's being asked for. */
+  private weatherLine(): string {
+    const w = this.weatherHere();
+    if (w === undefined) return '';
+    if (!w || w.windKmh == null) return t.airWeatherNone;
+    const wind = w.windKmh < CALM_KMH || w.windFrom == null ? t.airCalm : t.airWind(t.airWindFrom[Math.round(w.windFrom / 45) % 8], num(Math.round(w.windKmh)));
+    const humidity = w.humidity != null ? num(Math.round(w.humidity)) : '';
+    const parts = [(w.measured ? t.airWeather : t.airWeatherForecast)(wind, humidity, w.place, w.at ? this.clock.format(w.at) : '')];
+    if (w.humidity != null && w.humidity >= HUMID) parts.push(t.airWeatherHumid);
+    if (w.condition && WET.has(w.condition)) parts.push(t.airWeatherWet);
+    return parts.join(' ');
   }
 
   /** The clouds on the model, while they're shown. */
@@ -545,7 +632,8 @@ export class AirController {
     const others = !mine && !(this.on && s === 'outside');
     $('air-note').hidden = !others;
     $('air-note').textContent = no2 ? t.airNoteNo2 : t.airNotePm25;
-    $('air-credit').textContent = others ? credit(no2 ? BERLIN_AIR_ATTRIBUTION : SENSOR_ATTRIBUTION) : '';
+    const weather = this.on && !no2 && !!this.weatherHere();
+    $('air-credit').textContent = [others ? credit(no2 ? BERLIN_AIR_ATTRIBUTION : SENSOR_ATTRIBUTION) : '', weather ? credit(WEATHER_ATTRIBUTION) : ''].filter(Boolean).join(' · ');
     const shown = !!this.shownDisplay();
     $('air-key').hidden = !shown;
     if (!shown) return;
@@ -563,6 +651,9 @@ export class AirController {
     $('air-summary').textContent = this.summary() ?? '';
     const sensors = this.shownDisplay()?.overlay instanceof AirSensorsDisplay;
     $('air-clouds-row').hidden = !sensors;
+    const line = sensors ? this.weatherLine() : '';
+    $('air-weather').hidden = !line;
+    $('air-weather').textContent = line;
     $<HTMLInputElement>('air-clouds').checked = this.clouds;
     const pin = this.pinLine();
     $('air-pin').hidden = !pin;
@@ -618,8 +709,11 @@ export class AirController {
 
   /** The data's credit for images, or null (the user's own file has none). */
   credit(): string | null {
-    if (!this.shownDisplay() || this.mine()) return null;
-    return credit(this.kind === 'no2' ? BERLIN_AIR_ATTRIBUTION : SENSOR_ATTRIBUTION);
+    const d = this.shownDisplay();
+    if (!d) return null;
+    const weather = d.overlay instanceof AirSensorsDisplay && !!this.weatherHere() ? credit(WEATHER_ATTRIBUTION) : '';
+    if (this.mine()) return weather || null;
+    return [credit(this.kind === 'no2' ? BERLIN_AIR_ATTRIBUTION : SENSOR_ATTRIBUTION), weather].filter(Boolean).join(' · ');
   }
 
   debugInfo(): unknown {
@@ -637,6 +731,8 @@ export class AirController {
       clouds: d?.overlay instanceof AirSensorsDisplay && d.overlay.clouds ? { puffs: d.overlay.clouds.puffs.length, shown: d.overlay.clouds.mesh.visible, time: Math.round(this.cloudTime * 10) / 10 } : null,
       found: this.foundHere()?.sensors.map((f) => ({ id: f.id, km: Math.round(f.distanceM / 100) / 10, dir: f.dir })) ?? null,
       finding: this.finding,
+      weather: this.weatherHere() ?? null,
+      flow: this.flow().map((v) => Math.round(v)),
       streets: this.streets?.length ?? null,
       over: this.streets?.filter((s) => s.no2 >= NO2_EU_LIMIT).length ?? null,
       picked: d?.overlay instanceof AirStreetsDisplay ? (this.streets?.[d.overlay.picked]?.name ?? null) : null,
@@ -646,5 +742,5 @@ export class AirController {
 }
 
 function credit(a: Attribution): string {
-  return `${a.text} (${a.licence})`;
+  return a.licence ? `${a.text} (${a.licence})` : a.text;
 }
