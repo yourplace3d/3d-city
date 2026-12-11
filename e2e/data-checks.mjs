@@ -167,7 +167,7 @@ export async function dataAppChecks({ browser, base, routeAll, expect, watchCons
   r = await route();
   let tr = await traffic();
   expect(r.shown && !r.steep && r.name === 'Test City Half' && (await page.isVisible('#route-load-btn')) === false && (await page.isVisible('#route-remove')), 'on another layer the route stays, in its own colour');
-  expect(tr.on && tr.status === 'outside' && (await page.isVisible('#traffic-hamburg')) && /only available for Hamburg/.test(await page.textContent('#traffic-status')), 'outside Hamburg the traffic layer says so and offers Hamburg');
+  expect(tr.on && tr.status === 'outside' && (await page.isVisible('#traffic-hamburg')) && /so far the app reads only Hamburg’s/.test(await page.textContent('#traffic-status')) && /^Try it elsewhere: Hamburg$/.test((await page.textContent('#traffic-elsewhere')).replace(/\s+/g, ' ').trim()), 'outside Hamburg the traffic layer says so and offers Hamburg');
   expect(!requests.some((q) => /iot\.hamburg\.de/.test(q.url)), 'and asks for no counts there');
   await page.click('#data-layer-group [data-value="steep"]');
   r = await route();

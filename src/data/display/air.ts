@@ -109,7 +109,7 @@ export class AirSensorsDisplay implements ModelOverlay {
  */
 export function labelled(points: SensorPoint[], sizeM: number): Set<number> {
   const min = sizeM * 0.09;
-  const order = points.map((_, i) => i).sort((a, b) => points[b].pm25 - points[a].pm25);
+  const order = points.map((_, i) => i).sort((a, b) => points[b].value - points[a].value);
   const kept: number[] = [];
   for (const i of order) {
     const [e, n] = points[i].at;

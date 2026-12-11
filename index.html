@@ -217,8 +217,8 @@
               </div>
               <div class="traffic-actions">
                 <button type="button" class="btn" id="traffic-retry" hidden data-t="trafficRetry">Try again</button>
-                <button type="button" class="btn" id="traffic-hamburg" hidden data-t="trafficShowHamburg">Show Hamburg</button>
               </div>
+              <p class="elsewhere" id="traffic-elsewhere" hidden><span data-t="elsewhere">Try it elsewhere:</span> <button type="button" class="link-btn" id="traffic-hamburg" data-t="cities.hamburg">Hamburg</button></p>
               <figure class="tchart" id="traffic-figure" hidden>
                 <figcaption class="profile-head">
                   <span id="traffic-title"></span> <small id="traffic-sub"></small>
@@ -238,8 +238,8 @@
                   <table id="traffic-table"></table>
                 </details>
               </figure>
-              <p class="route-note" data-t="trafficNote">Streets near a counting point (the white dots) rise and turn red with the traffic in the hour you pick. Each count spreads along its street and fades out over the distance you set; where counts meet, as at a crossing, they add up. Only the dots are counted: in between it’s an estimate. Tap a dot to see its day. The last 24 hours, Hamburg time.</p>
-              <p class="route-note traffic-credit" data-t="trafficCredit">Traffic counts: Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende (dl-de/by-2-0), live from iot.hamburg.de.</p>
+              <p class="route-note" id="traffic-note" data-t="trafficNote">Streets near a counting point (the white dots) rise and turn red with the traffic in the hour you pick. Each count spreads along its street and fades out over the distance you set; where counts meet, as at a crossing, they add up. Only the dots are counted: in between it’s an estimate. Tap a dot to see its day. The last 24 hours, Hamburg time.</p>
+              <p class="route-note traffic-credit" id="traffic-credit" data-t="trafficCredit">Traffic counts: Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende (dl-de/by-2-0), live from iot.hamburg.de.</p>
             </div>
             <div class="transit-control" id="transit-control" hidden>
               <div class="transit-find" id="transit-find" hidden>
@@ -249,9 +249,9 @@
                 <p class="route-note" id="transit-find-note"><span data-t="transitFindNote">From the Mobility Database, an open list of public transport timetables worldwide.</span></p>
               </div>
               <div id="transit-empty">
+                <p class="route-note own-intro"><span data-t="transitWhere">Your operator not listed? Most publish their timetable as a GTFS file (a ZIP) on their website or an open data portal. Download it and load it here.</span> <span data-t="routeLocal">The file stays on this device. It’s never uploaded.</span></p>
                 <button type="button" class="btn btn-wide" id="transit-load-btn" data-t="transitLoad">Load a timetable (GTFS)</button>
-                <button type="button" class="btn btn-wide" id="transit-demo" data-t="transitTryFreiburg">Try Freiburg’s timetable</button>
-                <p class="route-note"><span data-t="transitWhere">Not listed? Transit operators publish their timetables as GTFS files (ZIP), often on their website or an open data portal.</span> <span data-t="routeLocal">The file stays on this device. It’s never uploaded.</span></p>
+                <p class="elsewhere" id="transit-elsewhere"><span data-t="elsewhere">Try it elsewhere:</span> <button type="button" class="link-btn" id="transit-demo" data-t="cities.freiburg">Freiburg</button></p>
               </div>
               <p class="traffic-status" id="transit-status" role="status" hidden></p>
               <progress class="transit-progress" id="transit-progress" max="1" value="0" hidden></progress>
@@ -304,13 +304,14 @@
               <p class="traffic-status" id="noise-status" role="status" hidden></p>
               <div class="traffic-actions">
                 <button type="button" class="btn" id="noise-retry" hidden data-t="trafficRetry">Try again</button>
-                <span class="env-places" id="noise-places" hidden></span>
               </div>
               <div class="env-key" id="noise-key" hidden>
-                <p class="env-scale-title" data-t="noiseScale">Road noise, day–evening–night (dB), and its share of the square</p>
+                <p class="env-scale-title" id="noise-scale-title" data-t="noiseScale">Road noise, day–evening–night (dB), and its share of the square</p>
                 <ul class="area-legend" id="noise-scale"></ul>
                 <p class="area-pin" id="noise-pin" hidden></p>
               </div>
+              <div id="noise-own-slot"></div>
+              <p class="elsewhere" id="noise-elsewhere" hidden><span data-t="elsewhere">Try it elsewhere:</span> <span id="noise-places"></span></p>
               <p class="route-note" data-t="noiseNote">Road traffic noise as the city’s noise map has it: the average over a day, evening and night (Lden), with the evening counting 5 dB more and the night 10 dB more, on a 10 m grid. Quieter places and the insides of buildings aren’t coloured. At the pin: the loudest level within 15 m, its facade. The WHO advises under 53 dB from roads.</p>
               <p class="route-note" id="noise-credit"></p>
             </div>
@@ -322,7 +323,6 @@
               <p class="traffic-status" id="air-status" role="status" hidden></p>
               <div class="traffic-actions">
                 <button type="button" class="btn" id="air-retry" hidden data-t="trafficRetry">Try again</button>
-                <button type="button" class="btn" id="air-berlin" hidden data-t="airShowBerlin">Show Berlin</button>
               </div>
               <div class="env-key" id="air-key" hidden>
                 <p class="env-scale-title" id="air-scale-title"></p>
@@ -330,6 +330,8 @@
                 <p class="env-summary" id="air-summary"></p>
                 <p class="area-pin" id="air-pin" hidden></p>
               </div>
+              <div id="air-own-slot"></div>
+              <p class="elsewhere" id="air-elsewhere" hidden><span data-t="elsewhere">Try it elsewhere:</span> <button type="button" class="link-btn" id="air-berlin" data-t="cities.berlin">Berlin</button></p>
               <p class="route-note" id="air-note"></p>
               <p class="route-note" id="air-credit"></p>
             </div>

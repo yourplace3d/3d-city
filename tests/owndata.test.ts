@@ -8,10 +8,11 @@ import { airColumns, pointsFromFile, streetsFromFile } from '../src/data/match/a
 import { bandShares } from '../src/data/match/noise';
 import { NOISE_NONE, NOISE_QUIET } from '../src/data/sources/noiseMaps';
 import { utmForward } from '../src/geo/crs';
+import { AreaProblem, cutAreas } from '../src/data/sources/areaFile';
 
 const C = { lat: 53.5511, lon: 9.9937 };
 const AREA = { center: C, sizeM: 2000 };
-const blob = (b: Uint8Array | string) => new Blob([b]);
+const blob = (b: Uint8Array | string) => new Blob([b as BlobPart]);
 const problem = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -199,5 +200,57 @@ describe('air readings of the user’s own', () => {
     const cut = cutCsv('Site,X OS Grid Ref,Y OS Grid Ref,2023 annual mean\nBig Ben,530267.73,179644.0,41.5\n', 'tubes-no2.csv', { center: { lat: 51.50073, lon: -0.12463 }, sizeM: 1000 });
     expect(airColumns(cut.features, 'no2', 'tubes-no2.csv')).toEqual([{ column: '2023 annual mean' }]);
     expect(airColumns(cut.features, 'no2', 'tubes.csv')).toEqual([]);
+  });
+});
+
+describe('values per area from a Shapefile (Homes, Income, People)', () => {
+  const UTM_PRJ = 'PROJCS["ETRS_1989_UTM_Zone_32N",GEOGCS["GCS_ETRS_1989",DATUM["D_ETRS_1989",SPHEROID["GRS_1980",6378137.0,298.257222101]]],PROJECTION["Transverse_Mercator"]]';
+  // four 1 km squares around the centre, in UTM, each with a rent; one 20 km away
+  const square = (e: number, n: number, side = 1000) => {
+    const ring = [at(C, e, n), at(C, e + side, n), at(C, e + side, n + side), at(C, e, n + side), at(C, e, n)];
+    return [ring.flatMap(([lon, lat]) => utmForward(lon, lat, 32))];
+  };
+  const shapes = [
+    { parts: square(-1000, -1000), props: { NAME: 'Süd-West', MIETE: 9.5 } },
+    { parts: square(0, -1000), props: { NAME: 'Süd-Ost', MIETE: 11.25 } },
+    { parts: square(-1000, 0), props: { NAME: 'Nord-West', MIETE: 12 } },
+    { parts: square(0, 0), props: { NAME: 'Nord-Ost', MIETE: 14.5 } },
+    { parts: square(20000, 0), props: { NAME: 'Weit weg', MIETE: 8 } },
+  ];
+  const fields = [
+    { name: 'NAME', type: 'C', length: 20 },
+    { name: 'MIETE', type: 'N', length: 8, decimals: 2 },
+  ];
+  const zip = (prj = UTM_PRJ) => {
+    const f = shapefile('polygon', shapes, fields, prj);
+    return new Blob([zipFiles({ 'mieten.shp': f.shp, 'mieten.shx': f.shx, 'mieten.dbf': f.dbf, 'mieten.prj': f.prj }) as BlobPart]);
+  };
+
+  it('reads a Shapefile ZIP in a national grid, keeps the square’s areas, and knows the whole file’s extent', async () => {
+    const cut = await cutAreas(zip(), 'mieten.zip', AREA);
+    expect(cut.geometry).toBe('shapes');
+    expect(cut.part).toBe('mieten.shp');
+    expect(cut.inFile).toBe(5);
+    expect(cut.features.map((f) => f.name)).toEqual(['Süd-West', 'Süd-Ost', 'Nord-West', 'Nord-Ost']);
+    expect(cut.columns).toEqual(['MIETE']);
+    expect([...cut.values[0]]).toEqual([9.5, 11.25, 12, 14.5]);
+    // the south-west square's corner lands 1 km south-west of the centre (the fixture's metres per degree are rough)
+    const [e, n] = cut.features[0].rings[0];
+    expect(Math.abs(e + 1000)).toBeLessThan(10);
+    expect(Math.abs(n + 1000)).toBeLessThan(10);
+    expect(cut.extent!.east).toBeGreaterThan(at(C, 20500, 0)[0]);
+  });
+
+  it('a file with nothing in the square is empty, with its extent to go to; one without a table has no values', async () => {
+    const far = await cutAreas(zip(), 'mieten.zip', { center: { lat: C.lat + 1, lon: C.lon }, sizeM: 2000 });
+    expect(far.features).toHaveLength(0);
+    expect(far.extent).not.toBeNull();
+    const f = shapefile('polygon', shapes, fields, UTM_PRJ);
+    const noTable = new Blob([zipFiles({ 'mieten.shp': f.shp, 'mieten.shx': f.shx, 'mieten.prj': f.prj }) as BlobPart]);
+    const kind = await cutAreas(noTable, 'mieten.zip', AREA).then(
+      () => null,
+      (e) => (e instanceof AreaProblem ? e.kind : String(e)),
+    );
+    expect(kind).toBe('noValues');
   });
 });

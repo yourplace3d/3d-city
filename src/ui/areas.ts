@@ -38,10 +38,10 @@ export interface AreaHost {
 }
 
 /** The examples we host: Freiburg's rents and residents (2022 census) and central Amsterdam's incomes (CBS). */
-export const AREA_DEMOS: Record<AreaLayer, { center: LngLat; size: number; file: string }> = {
-  homes: { center: { lat: 47.99555, lon: 7.85065 }, size: 2000, file: 'areas/freiburg-rent-2022.csv' },
-  income: { center: { lat: 52.3702, lon: 4.8952 }, size: 2000, file: 'areas/amsterdam-income-cbs.geojson' },
-  people: { center: { lat: 47.99555, lon: 7.85065 }, size: 2000, file: 'areas/freiburg-people-2022.csv' },
+export const AREA_DEMOS: Record<AreaLayer, { center: LngLat; size: number; file: string; city: 'freiburg' | 'amsterdam' }> = {
+  homes: { center: { lat: 47.99555, lon: 7.85065 }, size: 2000, file: 'areas/freiburg-rent-2022.csv', city: 'freiburg' },
+  income: { center: { lat: 52.3702, lon: 4.8952 }, size: 2000, file: 'areas/amsterdam-income-cbs.geojson', city: 'amsterdam' },
+  people: { center: { lat: 47.99555, lon: 7.85065 }, size: 2000, file: 'areas/freiburg-people-2022.csv', city: 'freiburg' },
 };
 
 /** A file whose areas all lie within this (km, corner to corner) is a city's: offer to go there. */
@@ -485,7 +485,14 @@ export class AreaController {
     providers.setAttribute('aria-label', t.areaProvidersHere);
     const none = el('p', { className: 'route-note', hidden: true });
     const load = el('button', { type: 'button', className: 'btn btn-wide', textContent: t.areaLoad, dataset: { act: 'load' } });
-    const demo = el('button', { type: 'button', className: 'btn btn-wide', textContent: t.areaTry[layer], dataset: { act: 'demo' } });
+    // the example is another city's: say so, under the user's own options
+    const demo = el(
+      'p',
+      { className: 'elsewhere' },
+      el('span', { textContent: t.elsewhere }),
+      ' ',
+      el('button', { type: 'button', className: 'link-btn', textContent: t.cities[AREA_DEMOS[layer].city], dataset: { act: 'demo' } }),
+    );
     const empty = el(
       'div',
       { className: 'area-empty' },
@@ -494,8 +501,8 @@ export class AreaController {
       providers,
       none,
       load,
-      demo,
       el('p', { className: 'route-note', textContent: `${t.areaFileNote} ${t.routeLocal}` }),
+      demo,
     );
     const status = el('p', { className: 'traffic-status', hidden: true });
     status.setAttribute('role', 'status');

@@ -21,6 +21,8 @@ import { makeProjector, type LngLat } from '../../geo/projection';
 import { epsgOf, laeaForward, laeaInverse, toLonLatFor, type ToLonLat } from '../../geo/crs';
 import { splitCsv } from './gtfs';
 import { listZip, openItem, ZipProblem, type ZipItem } from './zipFile';
+// (geoFile uses this file's number parsing; neither needs the other until a file is read)
+import { cutGeoFiles, GeoProblem, type GeoCut } from './geoFile';
 
 export type AreaGeometry = 'cells' | 'shapes' | 'points';
 
@@ -514,13 +516,20 @@ function firstPosition(c: unknown): [number, number] | null {
 }
 
 /** Reads GeoJSON (a FeatureCollection, or a single Feature): polygons, or points. */
+type GeoJsonDoc = { type?: string; features?: GeoJsonFeature[]; crs?: { properties?: { name?: string } } } & GeoJsonFeature;
+
 export function readGeoJson(text: string, part: string, area: AreaArea): AreaCut {
-  let doc: { type?: string; features?: GeoJsonFeature[]; crs?: { properties?: { name?: string } } } & GeoJsonFeature;
+  let doc: GeoJsonDoc;
   try {
     doc = JSON.parse(text.replace(/^﻿/, ''));
   } catch {
     throw new AreaProblem('unreadable');
   }
+  return readGeoDoc(doc, part, area);
+}
+
+/** Areas (or points) with their values from a GeoJSON document, cut to the square. */
+function readGeoDoc(doc: GeoJsonDoc, part: string, area: AreaArea): AreaCut {
   const list: GeoJsonFeature[] = doc?.type === 'FeatureCollection' && Array.isArray(doc.features) ? doc.features : doc?.type === 'Feature' ? [doc] : [];
   if (!list.length) throw new AreaProblem(doc?.type === 'FeatureCollection' ? 'noValues' : 'unreadable');
   const sq = squareOf(area);
@@ -611,6 +620,41 @@ export function readGeoJson(text: string, part: string, area: AreaArea): AreaCut
   return cut;
 }
 
+// ------------------------------------------------------------------ Shapefiles
+
+/**
+ * A Shapefile in a ZIP (as statistics offices ship their areas): read by `geoFile`, which knows its
+ * projection from the .prj, then taken as GeoJSON. Lines carry no values per area and are left out.
+ */
+async function readShapefileAreas(blob: Blob, name: string, area: AreaArea): Promise<AreaCut> {
+  let geo: GeoCut;
+  try {
+    geo = await cutGeoFiles([{ blob, name }], { ...area, marginM: AREA_MARGIN_M });
+  } catch (err) {
+    if (err instanceof GeoProblem) throw new AreaProblem(err.kind === 'shpAlone' ? 'noValues' : err.kind, err.detail);
+    throw err;
+  }
+  const inFile = geo.kinds.polygon + geo.kinds.point;
+  if (!inFile) throw new AreaProblem('noPlace');
+  const pairs = (flat: number[]) => {
+    const out: Array<[number, number]> = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) out.push([flat[i], flat[i + 1]]);
+    return out;
+  };
+  const features: GeoJsonFeature[] = [];
+  for (const f of geo.features) {
+    if (f.kind === 'polygon') features.push({ type: 'Feature', properties: f.props, geometry: { type: 'Polygon', coordinates: f.parts.map(pairs) } });
+    else if (f.kind === 'point') features.push({ type: 'Feature', properties: f.props, geometry: { type: 'Point', coordinates: [f.parts[0][0], f.parts[0][1]] } });
+  }
+  const cut: AreaCut = features.length
+    ? readGeoDoc({ type: 'FeatureCollection', features }, geo.part, area)
+    : { geometry: geo.kinds.polygon >= geo.kinds.point ? 'shapes' : 'points', cellM: 0, features: [], columns: [], titles: {}, values: [], inFile, part: geo.part, extent: null };
+  // the whole file's, not just the square's
+  cut.inFile = inFile;
+  cut.extent = geo.extent;
+  return cut;
+}
+
 // ------------------------------------------------------------------ files and archives
 
 const READABLE = /\.(csv|txt|tsv|geojson|json)$/i;
@@ -669,6 +713,8 @@ export async function cutAreas(blob: Blob, name: string, area: AreaArea, onProgr
       throw err;
     }
     if (items.some((i) => /\.7z$/i.test(i.name)) && !items.some((i) => READABLE.test(i.name))) throw new AreaProblem('sevenZip');
+    // a Shapefile, unless there's GeoJSON too
+    if (items.some((i) => /\.shp$/i.test(i.name)) && !items.some((i) => /\.geojson$/i.test(i.name))) return readShapefileAreas(blob, name, area);
     const item = pickPart(items);
     if (!item) throw new AreaProblem('unreadable');
     const meta = items.find((i) => /metadata\.json$/i.test(i.name));

@@ -575,7 +575,9 @@ export class TrafficController {
     $('traffic-status').textContent = text;
     $('traffic-status').hidden = !text;
     $('traffic-retry').hidden = !(this.on && s === 'error');
-    $('traffic-hamburg').hidden = !(this.on && s === 'outside');
+    $('traffic-elsewhere').hidden = !(this.on && s === 'outside');
+    // Hamburg's counts aren't shown elsewhere: no need to explain or credit them
+    $('traffic-note').hidden = $('traffic-credit').hidden = this.on && s === 'outside';
     $('traffic-figure').hidden = !ready;
     $('traffic-key').hidden = !ready;
   }

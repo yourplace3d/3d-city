@@ -2081,12 +2081,34 @@ a.fab {
   margin-top: 10px;
 }
 
-.env-places:not([hidden]) {
-  display: contents;
+/* a layer's data in another city, offered as such: "Try it elsewhere: Hamburg, Berlin" */
+.elsewhere {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
-.env-places .btn {
-  margin-top: 8px;
+.elsewhere .link-btn {
+  padding: 2px 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* a map file of the user's own: where to get one, the button, then the file and its column */
+.own-file {
+  margin-top: 10px;
+}
+
+.own-file .btn-wide {
+  margin-top: 6px;
+}
+
+.own-file .own-intro {
+  margin-top: 0;
+}
+
+.own-file .area-column {
+  margin-top: 6px;
 }
 
 .env-key {
