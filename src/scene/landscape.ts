@@ -57,8 +57,9 @@ export const SNOW_STEEP_SHARE = 0.3;
  * The shading: a hillshade as on a relief map, lit from the north-west at 45°. It is all the light
  * and shade the Landscape ground gets: the 3D view lights that ground evenly and applies this to
  * it (materials.ts), so nothing is shaded twice and no mountainside falls into one flat shadow.
- *  - Slopes turned from the light get darker, by SHADE_DARK (34 %) at most; slopes that face it
- *    get lighter, by SHADE_LIGHT (16 %) at most.
+ *  - Slopes turned from the light get darker, by SHADE_DARK (34 %) at most. Slopes that face it
+ *    get lighter: SHADE_LIGHT (16 %) is where that curve levels off, and the lightest ground
+ *    there is, a 45° slope that faces the light squarely, comes to 12 %.
  *  - Gentle slopes get their share fast (the two GAINs), so the hills of a town show; steep ones
  *    level off instead of going black, and keep changing a little all the way round.
  */

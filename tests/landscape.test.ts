@@ -280,21 +280,28 @@ describe('shading', () => {
     expect(shade(0.3, 0.3, 1)).toBeGreaterThan(away);
   });
 
-  it('darkens by 34 % at most and lightens by 16 % at most', () => {
+  it('darkens by 34 % at most and lightens by 12 % at most', () => {
     expect(SHADE_DARK).toBeCloseTo(0.34, 9);
     expect(SHADE_LIGHT).toBeCloseTo(0.16, 9);
+    // the lightest ground there is faces the light squarely, 45° steep: it gets √2 times the light
+    // of level ground. The curve levels off at SHADE_LIGHT, and this slope is as far as ground gets
+    const lightest = shade(...slope(45, 0), 1);
+    expect(lightest).toBeCloseTo(reliefShade(Math.SQRT2), 9);
+    expect(lightest).toBeCloseTo(1.124, 3);
     for (const ex of [1, 2, 5]) {
       for (let a = 0; a < 360; a += 15) {
         for (const rise of [0.05, 0.4, 1, 4]) {
           const s = shade(rise * Math.cos((a * Math.PI) / 180), rise * Math.sin((a * Math.PI) / 180), ex);
           expect(s).toBeGreaterThan(1 - SHADE_DARK);
-          expect(s).toBeLessThan(1 + SHADE_LIGHT);
+          expect(s).toBeLessThanOrEqual(lightest + 1e-9);
         }
       }
     }
-    // a cliff turned right away comes close to the most; one that faces the light squarely too
+    // steeper than 45°, a slope that faces the light gets less of it again
+    expect(shade(...slope(60, 0), 1)).toBeLessThan(lightest);
+    expect(shade(...slope(30, 0), 1)).toBeLessThan(lightest);
+    // a cliff turned right away comes close to the most
     expect(shade(...slope(80, 180), 1)).toBeLessThan(1 - SHADE_DARK * 0.97);
-    expect(shade(...slope(45, 0), 1)).toBeGreaterThan(1 + SHADE_LIGHT * 0.75);
   });
 
   it('shows gentle ground clearly: a street that climbs 5 % is about 3 % darker or 2 % lighter', () => {

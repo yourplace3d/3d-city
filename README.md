@@ -125,7 +125,7 @@ Design notes:
   Light and shade are not in the picture. In this look the ground's material lights the surface
   evenly and then shades it as a relief map is shaded (`materials.ts`): a hillshade from the
   north-west at 45°, worked out for every point that is drawn, up to 34 % darker on slopes turned
-  from the light and up to 16 % lighter on slopes that face it. So the shading lies on everything
+  from the light and up to 12 % lighter on slopes that face it. So the shading lies on everything
   painted on the ground (woods, roads, a lake in a valley) and follows the exaggeration slider at
   once, with nothing to repaint. And nothing is shaded twice: the scene's sun stands in the same
   place, but it no longer lights this ground slope by slope, and neither the ground nor the plinth's
