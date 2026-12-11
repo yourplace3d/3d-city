@@ -5,12 +5,16 @@
  * - Street sections (NO₂) are painted along the streets with a light casing, the dirtiest on top.
  * - Sensors (PM2.5) are discs on the ground where they stand, each with its reading as a label.
  *   A reading taken in fog or drizzle gets a dashed rim: such sensors read too high then.
+ * - Sensors just outside the square, when it has few of its own, stand at its edge: half a disc
+ *   on the rim, and a label with the reading and how far out it is.
+ * - Over it all, optionally, clouds drift: the readings spread between the sensors (airClouds.ts).
  */
 
 import { Group, type Sprite } from 'three';
 import { CASING, INK, makeLabel } from './label';
 import type { ModelOverlay, ModelSurface, Pt } from '../types';
-import type { SensorPoint, StreetPiece } from '../match/air';
+import { edgeOf, type SensorPoint, type StreetPiece } from '../match/air';
+import type { AirClouds } from './airClouds';
 
 /** cleanest → dirtiest */
 export const AIR_COLOURS = ['#a8dcd3', '#6cc0b3', '#33998d', '#1a7068', '#0b4843'] as const;
@@ -51,48 +55,89 @@ export class AirStreetsDisplay implements ModelOverlay {
   };
 }
 
+/** Sensors outside the square, drawn at its edge: their reading and how far out (a label's text). */
+export interface EdgeSensor {
+  point: SensorPoint;
+  text: string;
+}
+
 export class AirSensorsDisplay implements ModelOverlay {
   /** under a route */
   readonly order = 0;
   readonly object = new Group();
   private readonly labels: Array<{ sprite: Sprite; at: Pt }> = [];
+  private readonly edges: Array<{ at: Pt; cls: number; humid: boolean }> = [];
 
   constructor(
     readonly points: SensorPoint[],
     /** the reading to write on each sensor's label, in the order of `points` */
     texts: string[],
     readonly sizeM: number,
+    /** sensors outside the square to show at its edge, nearest first */
+    around: EdgeSensor[] = [],
+    /** clouds between the sensors, or null */
+    readonly clouds: AirClouds | null = null,
   ) {
     this.object.name = 'air-sensors';
     const kept = labelled(points, sizeM);
     points.forEach((p, i) => {
       if (!kept.has(i)) return;
-      const sprite = makeLabel(texts[i], { bg: CASING, fg: INK, border: AIR_COLOURS[p.cls] });
-      sprite.name = 'air-sensor';
-      sprite.renderOrder = 8;
-      this.labels.push({ sprite, at: p.at });
-      this.object.add(sprite);
+      this.label(texts[i], p.at, p.cls);
     });
+    // at the edge, apart from the labels inside and from each other
+    const min = sizeM * 0.09;
+    const taken: Pt[] = [...kept].map((i) => points[i].at);
+    for (const { point, text } of around) {
+      const at = edgeOf(point.at, sizeM);
+      if (taken.some((t) => Math.hypot(t[0] - at[0], t[1] - at[1]) < min)) continue;
+      taken.push(at);
+      this.edges.push({ at, cls: point.cls, humid: point.humid });
+      this.label(text, at, point.cls).name = 'air-sensor-edge';
+    }
+    if (clouds) this.object.add(clouds.mesh);
+  }
+
+  private label(text: string, at: Pt, cls: number): Sprite {
+    const sprite = makeLabel(text, { bg: CASING, fg: INK, border: AIR_COLOURS[cls] });
+    sprite.name = 'air-sensor';
+    sprite.renderOrder = 8;
+    this.labels.push({ sprite, at });
+    this.object.add(sprite);
+    return sprite;
+  }
+
+  /** How many sensors outside the square are drawn at its edge. */
+  get edgeCount(): number {
+    return this.edges.length;
+  }
+
+  /** Show or hide the clouds. */
+  set cloudsShown(on: boolean) {
+    if (this.clouds) this.clouds.mesh.visible = on;
   }
 
   paint = (ctx: CanvasRenderingContext2D, sizeM: number): void => {
     const r = Math.max(24, sizeM * 0.019);
     ctx.save();
-    for (const p of this.points) {
+    const disc = (at: Pt, cls: number, humid: boolean) => {
       ctx.beginPath();
-      ctx.arc(p.at[0], p.at[1], r, 0, Math.PI * 2);
-      ctx.fillStyle = AIR_COLOURS[p.cls];
+      ctx.arc(at[0], at[1], r, 0, Math.PI * 2);
+      ctx.fillStyle = AIR_COLOURS[cls];
       ctx.fill();
       ctx.lineWidth = r * 0.28;
       ctx.strokeStyle = CASING;
-      ctx.setLineDash(p.humid ? [r * 0.45, r * 0.3] : []);
+      ctx.setLineDash(humid ? [r * 0.45, r * 0.3] : []);
       ctx.stroke();
-    }
+    };
+    for (const p of this.points) disc(p.at, p.cls, p.humid);
+    // the half inside the square shows
+    for (const e of this.edges) disc(e.at, e.cls, e.humid);
     ctx.restore();
   };
 
   place(surface: ModelSurface): void {
     for (const { sprite, at } of this.labels) sprite.position.set(at[0], surface.groundY(at[0], at[1]), -at[1]);
+    this.clouds?.place(surface);
   }
 
   dispose(): void {
@@ -100,6 +145,7 @@ export class AirSensorsDisplay implements ModelOverlay {
       sprite.material.map?.dispose();
       sprite.material.dispose();
     }
+    this.clouds?.dispose();
   }
 }
 

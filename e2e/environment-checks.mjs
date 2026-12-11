@@ -102,6 +102,13 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   expect(/PM2\.5 now: 16 µg\/m³ in the middle of 6 sensors/.test(await text('#air-summary')) && (await page.locator('#air-scale li').count()) === 5, `the panel gives the median and a key (${await text('#air-summary')})`);
   expect(/Nearest sensor to the pin: [\d.]+ µg\/m³, [\d,]+ m away\./.test(await text('#air-pin')), `and the sensor nearest the pin (${await text('#air-pin')})`);
   expect(/Fine dust: Sensor\.Community \(ODbL 1\.0\)/.test(await text('#air-credit')) && /PM2\.5 now/.test(await text('#describe')), 'Sensor.Community is credited, and the description says what the air is like');
+  expect(a.clouds?.puffs > 100 && a.clouds.shown && a.around === 1 && a.edge === 0 && (await page.isChecked('#air-clouds')), `clouds drift over the square, from the sensors in and around it; with six inside, none is shown at the edge (${JSON.stringify(a.clouds)}, edge ${a.edge})`);
+  await page.waitForTimeout(400);
+  const drifted = (await air()).clouds?.time;
+  await page.uncheck('#air-clouds');
+  a = await air();
+  expect(drifted > 0 && a.clouds?.shown === false && a.shown, `the clouds drift on their own, and can be turned off, the sensors staying (${drifted} s)`);
+  await page.check('#air-clouds');
   await settle(page, 1200);
   await shot(page, 'e2-air-hamburg');
 
@@ -110,7 +117,28 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   await moved(STUTTGART);
   await settled('air');
   a = await air();
-  expect(a.status === 'none' && /No outdoor sensors in this square\. The nearest, 2\.6 km away, reads 7\.5 µg\/m³\./.test(await text('#air-status')), `a square with no sensor says how far the nearest is (${await text('#air-status')})`);
+  expect(
+    a.status === 'ready' && a.shown && !a.sensors.length && a.edge === 1 && a.clouds?.puffs > 0 && /No outdoor sensors in this square\. The nearest, 2\.6 km away, reads 7\.5 µg\/m³\./.test(await text('#air-summary')),
+    `a square with no sensor shows the nearest at its edge, says how far it is, and clouds reach in from it (${await text('#air-summary')}, edge ${a.edge})`,
+  );
+  expect(/Nearest sensor to the pin: 7\.5 µg\/m³, 2\.6 km away\./.test(await text('#air-pin')), `the pin's nearest sensor is the one outside (${await text('#air-pin')})`);
+  // ---- looking further out
+  const before = asked.sensors.length;
+  expect((await page.isVisible('#air-find-btn')) && (await page.getAttribute('#air-find-btn', 'class')).includes('btn-primary'), 'with no sensor in the square, looking further out is the way on');
+  await page.click('#air-find-btn');
+  await page.waitForFunction(() => window.__yourPlace.air().found !== null, null, { timeout: 15000 }).catch(() => undefined);
+  a = await air();
+  const farUrl = asked.sensors.at(-1) ?? '';
+  expect(asked.sensors.length === before + 2 && /box=49\.0\d+,8\.7\d+,48\.4\d+,9\.5\d+$/.test(farUrl), `it asks 12 km around, then 30 km, as few were found (${asked.sensors.length - before}: ${farUrl.split('filter/')[1]})`);
+  expect(a.found?.length === 1 && a.found[0].km === 2.6 && a.found[0].dir === 2 && /^7\.5 µg\/m³ 2\.6 km east Go there$/.test((await page.innerText('#air-found li')).replace(/\s+/g, ' ').trim()) && (await page.isHidden('#air-find-btn')), `the sensors found are listed with their reading, distance and direction (${await page.innerText('#air-found')})`);
+  await page.click('#air-found button');
+  await moved({ lat: STUTTGART.lat, lon: STUTTGART.lon + 0.0354 });
+  await settled('air');
+  a = await air();
+  expect(near(await center(), { lat: STUTTGART.lat, lon: STUTTGART.lon + 0.0354 }, 0.003) && a.status === 'ready' && (await page.inputValue('#search-input')) === 'Fine dust sensor' && a.found === null, `“Go there” opens the square around the sensor, Air still on (${JSON.stringify(await center())})`);
+  await page.evaluate((c) => (location.hash = `lat=${c.lat}&lon=${c.lon}&km=2&ex=1.5&dl=air`), STUTTGART);
+  await moved(STUTTGART);
+  await settled('air');
 
   // ---- NO₂ per street: outside Berlin, then Berlin
   await page.click('#air-kind-group [data-value="no2"]');
@@ -192,7 +220,7 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   await page.click('#air-kind-group [data-value="pm25"]');
   await settled('air');
   a = await air();
-  expect(a.status === 'none' && (await page.isVisible('#air-own-pm25-intro')) && (await page.isHidden('#air-own-no2')), 'fine dust where no sensor is: its own file, and where one comes from');
+  expect(a.status === 'ready' && !a.sensors.length && (await page.isVisible('#air-own-pm25-intro')) && (await page.isHidden('#air-own-no2')), 'fine dust where no sensor is in the square: its own file, and where one comes from');
   const sensorsAsked = asked.sensors.length;
   await fileTo('#air-own-pm25-load', { name: 'sensor_sds011.csv', mimeType: 'text/csv', buffer: Buffer.from(sensorsCsv(STUTTGART)) });
   await ownSettled('air');
