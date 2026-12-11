@@ -52,7 +52,7 @@ describe('fine dust sensors (Sensor.Community)', () => {
     expect(inside[1].cls).toBe(3);
     expect(inside[1].humid).toBe(true);
     expect(inside[0].humid).toBe(false);
-    expect(nearest?.pm25).toBe(9);
+    expect(nearest?.value).toBe(9);
     expect(nearest?.distanceM).toBeCloseTo(1800, 0);
     expect(nearestSensor(inside, 90, 90, 50)).toBe(1);
     expect(nearestSensor(inside, 0, 0, 50)).toBe(-1);
@@ -60,9 +60,9 @@ describe('fine dust sensors (Sensor.Community)', () => {
 
   it('labels the highest readings first, spaced out', () => {
     const pts = [
-      { id: 1, at: [0, 0] as [number, number], pm25: 5, cls: 1, humid: false },
-      { id: 2, at: [50, 0] as [number, number], pm25: 20, cls: 2, humid: false },
-      { id: 3, at: [900, 0] as [number, number], pm25: 3, cls: 0, humid: false },
+      { id: 1, at: [0, 0] as [number, number], value: 5, cls: 1, humid: false },
+      { id: 2, at: [50, 0] as [number, number], value: 20, cls: 2, humid: false },
+      { id: 3, at: [900, 0] as [number, number], value: 3, cls: 0, humid: false },
     ];
     expect([...labelled(pts, 2000)].sort()).toEqual([1, 2]);
   });

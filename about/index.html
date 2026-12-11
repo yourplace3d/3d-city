@@ -72,17 +72,19 @@
             The timetable is the plan, not live: delays and cancellations don’t show.</li>
           <li><strong>Homes and Income:</strong> the buildings coloured by what homes cost or what people earn in the area they stand in.
             The panel lists the open sources known for your place (Germany’s 2022 census rents, CBS for the Netherlands, the US census via Census Reporter);
-            any GeoJSON or CSV file with values per area works too. Five colours each hold a fifth of the areas in the square.
+            any GeoJSON, CSV or Shapefile (in a ZIP) with values per area works too. Five colours each hold a fifth of the areas in the square.
             Single points, such as sales, show only as medians of 100 m squares with at least five.</li>
           <li><strong>People:</strong> the buildings coloured by how many people live in the 100 m square they stand in. Anywhere in the world,
             one tap loads the European Commission’s estimate (GHS-POP, for 2025): census counts spread over the buildings by their size, as seen
             from satellites, so it can be too high where buildings hold offices or shops. Where a census publishes 100 m squares, the panel offers
             the count instead: CBS in the Netherlands in one tap, Germany’s 2022 census as a file to download and load.</li>
           <li><strong>Noise:</strong> road traffic noise from the city’s strategic noise map, in five shades of purple from 55 dB to 75 dB and more,
-            averaged over a day, evening and night (Lden), with the share of the square at each level and the level at the pin. Hamburg and Berlin so far, from their 2022 maps.</li>
+            averaged over a day, evening and night (Lden), with the share of the square at each level and the level at the pin. Hamburg’s and Berlin’s 2022 maps load by themselves;
+            anywhere else, load your city’s noise map as a file (a Shapefile, GeoJSON or CSV): cities in the EU with over 100,000 people publish one every five years.</li>
           <li><strong>Air:</strong> fine dust (PM2.5) right now, anywhere, from the low-cost sensors people put up on balconies and in gardens
             (Sensor.Community, the last 5 minutes); they aren’t official stations and read too high in fog. In Berlin also NO₂ per street:
-            the city’s model of the yearly mean along its main streets, for 2020 with a forecast for 2025, against the EU limit of 40 µg/m³.</li>
+            the city’s model of the yearly mean along its main streets, for 2020 with a forecast for 2025, against the EU limit of 40 µg/m³.
+            Anywhere, a file of readings works too: an archive’s fine dust (Sensor.Community’s, OpenAQ’s), or NO₂ per street or at measuring points.</li>
           <li><strong>Your route,</strong> over any layer: a run, a ride or a race from a GPX or TCX file, with its steepest climbs, a height profile and a replay at the recorded pace.</li>
         </ul>
         <h3>The model under the data</h3>
@@ -109,13 +111,13 @@
             <a href="https://nominatim.openstreetmap.org/">Nominatim</a> (OpenStreetMap), which return its coordinates.</li>
           <li>Share links hold only coordinates, the view and the layer, never the address you typed or a file you loaded.</li>
           <li>Map data you have loaded is cached on your device so it opens faster next time.</li>
-          <li>Files you load (a route, a timetable, values per area) are read in your browser and never uploaded or stored; reloading the page forgets them.
+          <li>Files you load (a route, a timetable, values per area, a noise map, readings of the air) are read in your browser and never uploaded or stored; reloading the page forgets them.
             Share links include a route only if you tick that, and then only the stretch shown, without times or a name.</li>
           <li>With the traffic layer on in Hamburg, the corners of the square you’re looking at go to the City of Hamburg’s traffic server, which returns its counts.</li>
           <li>“Find timetables for this place” downloads the <a href="https://mobilitydatabase.org/">Mobility Database</a>’s whole list of timetables, the same for everyone, and picks those for your place on your device;
             loading one downloads it from the Mobility Database, which so learns which timetable you chose, not where you’re looking.</li>
           <li>“Load for this square” (Homes, Income and People in the Netherlands) asks the Dutch statistics office’s map server (PDOK) for the corners of the square shown; the other sources are links you open yourself.</li>
-          <li>With the Noise layer on in Hamburg or Berlin, the corners of the square shown go to that city’s noise map server, which returns the map as a picture.</li>
+          <li>With the Noise layer on in Hamburg or Berlin, the corners of the square shown go to that city’s noise map server, which returns the map as a picture (not while a noise map of your own is shown).</li>
           <li>With the Air layer on, the corners of the square shown (with 3 km around it) go to <a href="https://sensor.community/">Sensor.Community</a>’s server, which returns its sensors’ latest readings;
             for NO₂ in Berlin they go to the Berlin environmental atlas’s map server.</li>
           <li>The People layer’s estimate is read straight from the European Commission’s file on Amazon Web Services: only the parts for the square shown, so that server learns which part of the world you are looking at.</li>
@@ -134,7 +136,15 @@
         <p>
           Each layer needs open data for the place: steepness and fine dust work anywhere (fine dust where people run sensors), traffic counts are only Hamburg’s so far,
           noise maps only Hamburg’s and Berlin’s, NO₂ per street only Berlin’s, and timetables and values per area
-          are published city by city and country by country. Where the panel knows no source, a file of your own works.
+          are published city by city and country by country. Where the panel knows no source, it says where such files usually come from,
+          and a file of your own works: a timetable (GTFS) from your transit operator, values per area from your statistics office,
+          a noise map or readings of the air from your city’s open data portal. Other cities’ data is offered only as “Try it elsewhere”.
+        </p>
+        <h3>The timetable listed isn’t my city’s</h3>
+        <p>
+          “Find timetables for this place” lists what the Mobility Database knows for the square, and some cities’ operators aren’t in it:
+          then it may list only a regional operator whose area covers yours, with few lines through it. Look on your operator’s website
+          or your city’s open data portal for its GTFS file (a ZIP), download it and load it in the panel.
         </p>
         <h3>Which devices work?</h3>
         <p>Any current browser with WebGL 2: Safari, Chrome, Firefox or Edge, on a phone, tablet or computer. You can also install it as an app from the browser menu.</p>

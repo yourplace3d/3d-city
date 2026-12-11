@@ -4,11 +4,14 @@
  * (answered from a made-up image) painted in classes, with the share of each and the level at the
  * pin, wherever the pin goes. Air: fine dust from made-up sensors (one indoors, one with an error
  * code, one in fog), a square with none but one nearby, NO₂ per street outside Berlin and then in
- * Berlin from "Show Berlin", with the street at the pin. Also checks nothing is asked for while a
- * layer is off, and that the panel fits a phone.
+ * Berlin from "Show Berlin", with the street at the pin. Files of the user's own: a noise map (a
+ * Shapefile ZIP with Lden and Lnight), NO₂ per street (GeoJSON) and an archive's fine dust (CSV),
+ * where nothing is known; a file whose data is elsewhere, and going there. Also checks nothing is
+ * asked for while a layer is off, and that the panel fits a phone.
  */
 
 import { noiseMapPng, sensorAnswer, streetAirAnswer } from './fixtures/environment.mjs';
+import { no2GeoJson, noiseZip, sensorsCsv } from './fixtures/owndata.mjs';
 
 /** the made-up world's cities */
 const STUTTGART = { lat: 48.7765, lon: 9.1772 };
@@ -53,8 +56,12 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   await page.click('#data-layer-group [data-value="noise"]');
   await settled('noise');
   let n = await noise();
-  expect(n.status === 'outside' && !asked.noise.length && /only available for Hamburg and Berlin/.test(await text('#noise-status')), 'outside Hamburg and Berlin, the noise panel says there’s no map, and asks for none');
-  expect((await page.isVisible('#noise-places [data-place="hamburg"]')) && (await page.isVisible('#noise-places [data-place="berlin"]')) && (await page.isHidden('#noise-key')), 'it offers Hamburg and Berlin');
+  expect(n.status === 'outside' && !asked.noise.length && /No noise map known for this place yet\./.test(await text('#noise-status')), 'outside Hamburg and Berlin, the noise panel says there’s no map, and asks for none');
+  expect((await page.isVisible('#noise-own-load')) && /publish a road noise map every five years/.test(await text('#noise-own-intro')), 'it says where a city’s noise map comes from, and offers to load one');
+  expect(
+    (await page.isVisible('#noise-places [data-place="hamburg"]')) && (await page.isVisible('#noise-places [data-place="berlin"]')) && /^Try it elsewhere: Hamburg, Berlin$/.test(await text('#noise-elsewhere')) && (await page.isHidden('#noise-key')),
+    'and offers Hamburg and Berlin, as elsewhere',
+  );
   expect(/dl=noise/.test(await page.evaluate(() => location.hash)), 'the link names the layer');
 
   // ---- Hamburg's map, from "Show Hamburg"
@@ -122,6 +129,80 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   expect(/NO₂ in 2020: 1 of 14 street sections over the EU limit of 40 µg\/m³/.test(await text('#air-summary')) && /Umweltatlas \(dl-de\/zero-2-0\)/.test(await text('#air-credit')), 'the panel counts the sections over the EU limit, and credits Berlin');
   await settle(page, 1200);
   await shot(page, 'e3-no2-berlin');
+
+  // ---- files of the user's own, where nothing is known (Stuttgart)
+  const fileTo = async (button, file) => {
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(button)]);
+    await fc.setFiles(file);
+  };
+  const ownSettled = (hook) =>
+    page.waitForFunction((h) => { const x = window.__yourPlace?.[h](); return window.__yourPlace.stage === 'ready' && x?.own && !['reading', 'loading'].includes(x.status); }, hook, { timeout: 60000 }).catch(() => undefined);
+  await page.evaluate((c) => (location.hash = `lat=${c.lat}&lon=${c.lon}&km=2&ex=1.5&dl=noise`), STUTTGART);
+  await moved(STUTTGART);
+  await settled('noise');
+  const noiseAsked = asked.noise.length;
+  await fileTo('#noise-own-load', { name: 'Strassenlaerm_2022.zip', mimeType: 'application/zip', buffer: Buffer.from(noiseZip(STUTTGART)) });
+  await ownSettled('noise');
+  n = await noise();
+  expect(n.status === 'ready' && n.shown && n.provider === null && n.own?.column === 'DB_LOW', `a noise map file is shown where no city map is known, its Lden map and decibel column picked (${n.status}, ${n.own?.column}, ${n.own?.problem})`);
+  expect([0.15, 0.15, 0.148, 0.15, 0.15].every((w, i) => Math.abs((n.shares?.[i] ?? 0) - w) < 0.004), `the file’s areas are painted, holes kept (${n.shares?.join(' / ')})`);
+  expect(/Your file: Strassenlaerm_2022\.zip\. It stays on this device\./.test(await text('#noise-own-name')) && (await page.locator('#noise-own-column option').count()) >= 2, 'the panel names the file, and lets the user pick its column');
+  expect((await page.isHidden('#noise-elsewhere')) && (await page.isHidden('#noise-status')) && !(await text('#noise-credit')) && /Noise from your file/.test(await text('#noise-scale-title')), 'with a file, no other city is offered and no one else is credited');
+  expect(/Noise: on your noise map, 45 % of the square is at 65 dB or more\./.test(await text('#describe')), 'the description says how much of the square is loud on the user’s map');
+  await settle(page, 1200);
+  await shot(page, 'e4-noise-own-file');
+  await page.click('#noise-own-remove');
+  await settled('noise');
+  n = await noise();
+  expect(n.status === 'outside' && !n.own && (await page.isVisible('#noise-elsewhere')) && (await page.isVisible('#noise-own-load')), 'removing the file goes back to saying no map is known here');
+
+  // a file whose data is elsewhere: say so, and go there; there the user's map wins over the city's
+  await fileTo('#noise-own-load', { name: 'hamburg-laerm.zip', mimeType: 'application/zip', buffer: Buffer.from(noiseZip(HAMBURG)) });
+  await ownSettled('noise');
+  n = await noise();
+  expect(n.status === 'elsewhere' && /None of this file’s data is in this square\./.test(await text('#noise-own-problem')) && (await page.isVisible('#noise-own-go')), `a file with no data in the square says so, and offers to go where it has some (${n.status})`);
+  await page.click('#noise-own-go');
+  await moved(HAMBURG);
+  await page.waitForFunction(() => window.__yourPlace.stage === 'ready' && window.__yourPlace.noise()?.status === 'ready', null, { timeout: 60000 }).catch(() => undefined);
+  n = await noise();
+  expect(n.status === 'ready' && n.own?.name === 'hamburg-laerm.zip' && near(await center(), HAMBURG, 0.01) && asked.noise.length === noiseAsked, `it opens Hamburg with the user’s map, and doesn’t ask for the city’s (${n.status}, ${asked.noise.length - noiseAsked} asked)`);
+  await page.click('#noise-own-remove');
+  await settled('noise');
+  expect((await noise()).provider === 'hamburg', 'removing it there shows the city’s map again');
+
+  // NO₂ per street from a file, then fine dust from an archive's CSV
+  await page.evaluate((c) => (location.hash = `lat=${c.lat}&lon=${c.lon}&km=2&ex=1.5&dl=air&ak=no2`), STUTTGART);
+  await moved(STUTTGART);
+  await settled('air');
+  a = await air();
+  expect(
+    a.status === 'outside' && /No NO₂ per street known for this place yet\./.test(await text('#air-status')) && /tubes on lamp posts/.test(await text('#air-own-no2-intro')) && /^Try it elsewhere: Berlin$/.test(await text('#air-elsewhere')),
+    'NO₂ where no model is known: says where such files come from, and offers Berlin as elsewhere',
+  );
+  await fileTo('#air-own-no2-load', { name: 'no2-strassen.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(no2GeoJson(STUTTGART))) });
+  await ownSettled('air');
+  a = await air();
+  expect(a.status === 'ready' && a.streets === 5 && a.over === 2 && a.own?.column === 'no2_2023', `the file’s streets are shown, its latest year first (${a.status}, ${a.streets} streets, ${a.own?.column})`);
+  expect(
+    /NO₂ from your file: 2 of 5 street sections at the EU limit of 40 µg\/m³ or over; 38 in the middle\./.test(await text('#air-summary')) && /NO₂ in µg\/m³ from your file \(no2_2023\)/.test(await text('#air-scale-title')) && !(await text('#air-credit')) && (await page.isHidden('#air-elsewhere')),
+    `the panel counts the sections at the limit, names the column, and credits no one else (${await text('#air-summary')})`,
+  );
+  await settle(page, 1200);
+  await shot(page, 'e5-no2-own-file');
+  await page.click('#air-kind-group [data-value="pm25"]');
+  await settled('air');
+  a = await air();
+  expect(a.status === 'none' && (await page.isVisible('#air-own-pm25-intro')) && (await page.isHidden('#air-own-no2')), 'fine dust where no sensor is: its own file, and where one comes from');
+  const sensorsAsked = asked.sensors.length;
+  await fileTo('#air-own-pm25-load', { name: 'sensor_sds011.csv', mimeType: 'text/csv', buffer: Buffer.from(sensorsCsv(STUTTGART)) });
+  await ownSettled('air');
+  a = await air();
+  expect(a.status === 'ready' && JSON.stringify(a.sensors?.map((s) => s.pm25)) === '[4,12,30]' && asked.sensors.length === sensorsAsked, `an archive’s readings are averaged per sensor; the one outside the square is left out (${a.sensors?.map((s) => s.pm25)})`);
+  expect(/PM2\.5 from your file: 12 µg\/m³ in the middle of 3 measuring points\./.test(await text('#air-summary')), `the panel gives the file’s median (${await text('#air-summary')})`);
+  await page.click('#air-kind-group [data-value="no2"]');
+  await ownSettled('air');
+  a = await air();
+  expect(a.kind === 'no2' && a.status === 'ready' && a.streets === 5 && a.own?.name === 'no2-strassen.geojson', 'each view keeps its own file');
 
   // ---- the panel on a phone
   await page.setViewportSize({ width: 390, height: 844 });

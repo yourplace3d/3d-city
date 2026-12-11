@@ -27,7 +27,8 @@ export function airClass(value: number, breaks: readonly number[]): number {
 export interface SensorPoint {
   id: number;
   at: Pt;
-  pm25: number;
+  /** the reading: PM2.5, or NO₂ at a measuring point from a file (µg/m³) */
+  value: number;
   cls: number;
   /** read in fog or drizzle (humidity this high or more): likely too high */
   humid: boolean;
@@ -36,23 +37,31 @@ export interface SensorPoint {
 /** A dust sensor's reading is likely too high from this humidity on (%). */
 export const HUMID = 85;
 
-/** The sensors inside the square, and the nearest one outside it (for "none here, the nearest is…"). */
-export function sensorsInSquare(sensors: AirSensor[], center: LngLat, sizeM: number): { inside: SensorPoint[]; nearest: { distanceM: number; pm25: number } | null } {
+/**
+ * The sensors inside the square, and the nearest one outside it (for "none here, the nearest is…").
+ * A file's measuring points come as sensors too, their reading in `pm25` whatever it is, with its breaks.
+ */
+export function sensorsInSquare(
+  sensors: AirSensor[],
+  center: LngLat,
+  sizeM: number,
+  breaks: readonly number[] = PM25_BREAKS,
+): { inside: SensorPoint[]; nearest: { distanceM: number; value: number } | null } {
   const p = makeProjector(center);
   const h = sizeM / 2;
   const inside: SensorPoint[] = [];
-  let nearest: { distanceM: number; pm25: number } | null = null;
+  let nearest: { distanceM: number; value: number } | null = null;
   for (const s of sensors) {
     const at = p.toLocal(s.lon, s.lat);
     if (Math.abs(at[0]) <= h && Math.abs(at[1]) <= h) {
-      inside.push({ id: s.id, at, pm25: s.pm25, cls: airClass(s.pm25, PM25_BREAKS), humid: s.humidity != null && s.humidity >= HUMID });
+      inside.push({ id: s.id, at, value: s.pm25, cls: airClass(s.pm25, breaks), humid: s.humidity != null && s.humidity >= HUMID });
     } else {
       const d = Math.hypot(at[0], at[1]);
-      if (!nearest || d < nearest.distanceM) nearest = { distanceM: d, pm25: s.pm25 };
+      if (!nearest || d < nearest.distanceM) nearest = { distanceM: d, value: s.pm25 };
     }
   }
   // quietest first: the dirtiest are drawn last, on top
-  inside.sort((a, b) => a.pm25 - b.pm25);
+  inside.sort((a, b) => a.value - b.value);
   return { inside, nearest };
 }
 

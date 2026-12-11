@@ -51,3 +51,16 @@ declare module '*/fixtures/people.mjs' {
   export const CBS_CENTRE: C;
   export function cbsSquares(bboxParam: string): { type: string; features: Array<{ type: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: number[][][][] } }> };
 }
+// Made-up files of the user's own for Noise and Air, shared with the end-to-end test.
+declare module '*/fixtures/owndata.mjs' {
+  type C = { lat: number; lon: number };
+  type Shape = { parts: number[][]; props: Record<string, string | number | null> };
+  type Field = { name: string; type: string; length: number; decimals?: number };
+  export function at(c: C, e: number, n: number): [number, number];
+  export function shapefile(kind: 'point' | 'line' | 'polygon', shapes: Shape[], fields: Field[], prj?: string): { shp: Uint8Array; shx: Uint8Array; dbf: Uint8Array; prj: Uint8Array };
+  export function noiseShapes(c: C): Shape[];
+  export const NOISE_FIELDS: Field[];
+  export function noiseZip(c: C): Uint8Array;
+  export function sensorsCsv(c: C): string;
+  export function no2GeoJson(c: C): { type: string; features: Array<{ type: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: number[][] } }> };
+}

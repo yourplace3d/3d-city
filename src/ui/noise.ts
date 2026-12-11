@@ -1,7 +1,9 @@
 /**
  * The Noise layer of Your Place · Data: road noise over a day, evening and night, painted on the
- * ground from the noise map a city publishes (Hamburg's and Berlin's so far), with how much of the
- * square is how loud and the level at the pin. Elsewhere the panel says so and offers those cities.
+ * ground from the noise map a city publishes (Hamburg's and Berlin's are read from their servers),
+ * with how much of the square is how loud and the level at the pin. Anywhere, the user can load
+ * their city's noise map as a file (a Shapefile, GeoJSON or CSV); elsewhere the panel says where to
+ * find one, and offers Hamburg and Berlin as places to try it.
  */
 
 import { num, t } from '../i18n';
@@ -10,7 +12,10 @@ import type { CityModel } from '../scene/cityModel';
 import type { Viewer } from '../scene/viewer';
 import { fetchNoiseMap, noiseProviderFor, NOISE_BANDS, NOISE_NONE, NOISE_PROVIDERS, NOISE_QUIET, type NoiseProvider, type NoiseRaster } from '../data/sources/noiseMaps';
 import { bandShares, loudestNear, shareAtLeast } from '../data/match/noise';
+import { noiseColumns, rasterizeNoise } from '../data/match/noiseFile';
+import { cutGeoFiles, type GeoCut } from '../data/sources/geoFile';
 import { NOISE_COLOURS, NoiseDisplay } from '../data/display/noise';
+import { middleOf, OwnFileBlock, ownProblem } from './ownFile';
 
 export interface NoiseHost {
   viewer: Viewer;
@@ -30,9 +35,16 @@ const LOUD_BAND = 2;
 /** Maps fetched for a square are kept this long. */
 const CACHE_MS = 30 * 60_000;
 
-type Status = 'idle' | 'loading' | 'error' | 'outside' | 'ready';
+/** Of a file's several maps, the whole day's (Lden) over the night's. */
+const PREFER = /den|tag|day|24h|ganztag/i;
+const AVOID = /night|nacht|nuit|noche|noite|lnight/i;
+
+type Status = 'idle' | 'loading' | 'error' | 'outside' | 'ready' | 'reading' | 'problem' | 'elsewhere';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** 2 m a pixel (city maps have 10 m squares), within what a server draws at once */
+const pixelsFor = (sizeM: number) => Math.max(512, Math.min(2048, Math.round(sizeM / 2)));
 
 /** "55–59 dB" … "75 dB and more" */
 export function noiseLabels(): string[] {
@@ -51,6 +63,15 @@ export class NoiseController {
   private display: { model: CityModel; overlay: NoiseDisplay } | null = null;
   private abort: AbortController | null = null;
   private readonly cache = new Map<string, { at: number; raster: NoiseRaster }>();
+  /** the user's own noise map, when they've loaded one: it's shown instead of the city's */
+  private readonly own: OwnFileBlock;
+  /** the own file cut to a square (kept, so another column needs no new read) */
+  private ownCut: { square: string; cut: GeoCut } | null = null;
+  private ownColumns: string[] = [];
+  private ownColumn = '';
+  private ownProblem = '';
+  /** a read of the own file that's still current */
+  private reading = 0;
 
   constructor(private readonly host: NoiseHost) {
     $('noise-retry').addEventListener('click', () => {
@@ -59,16 +80,45 @@ export class NoiseController {
     });
     const places = $('noise-places');
     places.replaceChildren(
-      ...NOISE_PROVIDERS.map((p) => {
+      ...NOISE_PROVIDERS.flatMap((p, i) => {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'btn';
+        b.className = 'link-btn';
         b.dataset.place = p.id;
-        b.textContent = t.showPlace(p.place);
-        b.addEventListener('click', () => host.open({ lat: p.demo.lat, lon: p.demo.lon }, p.demo.size, p.place));
-        return b;
+        b.textContent = t.cities[p.id];
+        b.addEventListener('click', () => host.open({ lat: p.demo.lat, lon: p.demo.lon }, p.demo.size, t.cities[p.id]));
+        return i ? [document.createTextNode(', '), b] : [b];
       }),
     );
+    this.own = new OwnFileBlock('noise-own', {
+      picked: () => {
+        this.ownCut = null;
+        this.ownColumn = '';
+        this.rasterKey = '';
+        this.refresh();
+      },
+      removed: () => {
+        this.reading++;
+        this.ownCut = null;
+        this.ownColumns = [];
+        this.ownColumn = '';
+        this.ownProblem = '';
+        this.rasterKey = '';
+        this.raster = null;
+        this.refresh();
+      },
+      column: (c) => {
+        this.ownColumn = c;
+        this.rasterKey = '';
+        this.refresh();
+      },
+      go: () => {
+        const x = this.ownCut?.cut.extent;
+        if (x) host.open(middleOf(x), this.host.model()?.sizeM ?? 2000, this.own.files?.name ?? t.dataLayers.noise);
+      },
+    });
+    this.own.setTexts(t.noiseOwnIntro, t.noiseOwnLoad);
+    $('noise-own-slot').replaceWith(this.own.root);
     this.syncPanel();
   }
 
@@ -105,6 +155,7 @@ export class NoiseController {
       this.syncPanel();
       return;
     }
+    if (this.own.files) return this.refreshOwn(model, last.center);
     const size = model.sizeM;
     const box = squareBBox(last.center, size);
     const provider = noiseProviderFor(box);
@@ -132,9 +183,7 @@ export class NoiseController {
     this.detach();
     this.raster = null;
     this.setStatus('loading');
-    // 2 m a pixel (the map's squares are 10 m), within what a server draws at once
-    const px = Math.max(512, Math.min(2048, Math.round(size / 2)));
-    fetchNoiseMap(provider, box, px, ac.signal).then(
+    fetchNoiseMap(provider, box, pixelsFor(size), ac.signal).then(
       (raster) => {
         if (this.abort !== ac) return;
         this.abort = null;
@@ -147,6 +196,49 @@ export class NoiseController {
         this.abort = null;
         console.warn('The noise map could not be loaded', err);
         this.setStatus('error');
+      },
+    );
+  }
+
+  /** The user's own map for this square: read (once per square), then painted with the column picked. */
+  private refreshOwn(model: CityModel, center: LngLat): void {
+    const files = this.own.files!;
+    const size = model.sizeM;
+    const square = `${center.lat.toFixed(5)}|${center.lon.toFixed(5)}|${size}`;
+    const key = `own|${square}|${this.ownColumn}`;
+    if (this.raster && this.rasterKey === key) {
+      if (this.display?.model !== model) this.show(model);
+      return;
+    }
+    // the city's map isn't needed while the user's own is shown
+    this.abort?.abort();
+    this.abort = null;
+    this.provider = null;
+    this.detach();
+    this.raster = null;
+    this.ownProblem = '';
+    const paint = (cut: GeoCut) => {
+      if (!cut.features.length) return this.setStatus(cut.extent ? 'elsewhere' : 'problem', cut.extent ? '' : t.ownProblems.noPlace);
+      this.ownColumns = noiseColumns(cut.features);
+      if (!this.ownColumns.length) return this.setStatus('problem', t.ownProblems.noNoise);
+      if (!this.ownColumns.includes(this.ownColumn)) this.ownColumn = this.ownColumns[0];
+      const raster = rasterizeNoise(cut.features, this.ownColumn, center, size, pixelsFor(size));
+      if (!raster.painted) return this.setStatus('elsewhere');
+      this.apply(raster, `own|${square}|${this.ownColumn}`, model);
+    };
+    if (this.ownCut?.square === square) return paint(this.ownCut.cut);
+    const token = ++this.reading;
+    this.setStatus('reading');
+    cutGeoFiles(files.files, { center, sizeM: size }, { prefer: PREFER, avoid: AVOID }).then(
+      (cut) => {
+        if (token !== this.reading || this.own.files !== files) return;
+        this.ownCut = { square, cut };
+        if (this.on && this.host.model() === model) paint(cut);
+      },
+      (err) => {
+        if (token !== this.reading || this.own.files !== files) return;
+        console.warn('The noise map file could not be read', err);
+        this.setStatus('problem', ownProblem(err));
       },
     );
   }
@@ -177,8 +269,9 @@ export class NoiseController {
     if (d.model === this.host.model()) d.model.removeOverlay(d.overlay);
   }
 
-  private setStatus(s: Status): void {
+  private setStatus(s: Status, problem = ''): void {
     this.status = s;
+    this.ownProblem = problem;
     this.syncPanel();
     this.host.changed();
   }
@@ -198,14 +291,20 @@ export class NoiseController {
 
   private syncPanel(): void {
     const s = this.status;
-    const text = !this.on ? '' : s === 'loading' ? t.noiseLoading : s === 'error' ? t.noiseFailed : s === 'outside' ? t.noiseOutside : '';
+    const text = !this.on ? '' : s === 'loading' ? t.noiseLoading : s === 'error' ? t.noiseFailed : s === 'outside' ? t.noiseOutside : s === 'reading' ? t.ownReading : '';
     $('noise-status').textContent = text;
     $('noise-status').hidden = !text;
     $('noise-retry').hidden = !(this.on && s === 'error');
-    $('noise-places').hidden = !(this.on && s === 'outside');
+    // no map known here: say where one comes from, and where to see one
+    const none = this.on && s === 'outside';
+    this.own.render(none, this.on && this.own.files ? { columns: this.ownColumns, column: this.ownColumn, problem: s === 'problem' ? this.ownProblem : '', elsewhere: s === 'elsewhere' } : null);
+    $('noise-elsewhere').hidden = !none;
+    const p = this.provider;
+    $('noise-credit').textContent = p && !this.own.files ? `${p.attribution.text}, ${p.year} (${p.attribution.licence})` : '';
     const r = this.shownRaster();
     $('noise-key').hidden = !r;
     if (!r) return;
+    $('noise-scale-title').textContent = this.own.files ? t.noiseFileScale : t.noiseScale;
     const { shares } = bandShares(r);
     const labels = noiseLabels();
     $('noise-scale').replaceChildren(
@@ -225,21 +324,20 @@ export class NoiseController {
     const pin = $('noise-pin');
     pin.hidden = c === null;
     if (c !== null) pin.textContent = c < NOISE_BANDS.length ? t.noisePin(labels[c]) : c === NOISE_QUIET ? t.noisePinQuiet : t.noisePinNone;
-    const p = this.provider;
-    $('noise-credit').textContent = p ? `${p.attribution.text}, ${p.year} (${p.attribution.licence})` : '';
   }
 
   /** A sentence for the model's description, or null when the layer is off. */
   describe(): string | null {
     const r = this.shownRaster();
-    if (!r || !this.provider) return null;
-    const { shares } = bandShares(r);
-    return t.noiseSummary(this.provider.place, pct(shareAtLeast(shares, LOUD_BAND)));
+    if (!r) return null;
+    const loud = pct(shareAtLeast(bandShares(r).shares, LOUD_BAND));
+    if (this.own.files) return t.noiseFileSummary(loud);
+    return this.provider ? t.noiseSummary(t.cities[this.provider.id], loud) : null;
   }
 
-  /** The data's credit for images, or null. */
+  /** The data's credit for images, or null (the user's own file has none). */
   credit(): string | null {
-    return this.shownRaster() && this.provider ? `${this.provider.attribution.text} (${this.provider.attribution.licence})` : null;
+    return this.shownRaster() && this.provider && !this.own.files ? `${this.provider.attribution.text} (${this.provider.attribution.licence})` : null;
   }
 
   debugInfo(): unknown {
@@ -249,6 +347,7 @@ export class NoiseController {
       on: this.on,
       status: this.status,
       provider: this.provider?.id ?? null,
+      own: this.own.files ? { name: this.own.files.name, columns: this.ownColumns, column: this.ownColumn, problem: this.ownProblem } : null,
       shown: !!r,
       size: r ? [r.width, r.height] : null,
       shares: r ? bandShares(r).shares.map((s) => Math.round(s * 1000) / 1000) : null,
