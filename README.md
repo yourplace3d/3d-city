@@ -41,7 +41,9 @@ shows over whichever layer you pick.
   lines as chips. Tap a vehicle or a chip to see one line; pick any day the timetable has. The file is read
   in the browser, in a background worker, and never uploaded: a city's or a region's file works (Hamburg's
   39 MB file opens in about 10 seconds), a whole country's is too big. If the square shown has none of its
-  lines, the app goes to where it is busiest. "Try Freiburg's timetable" loads Freiburg's, which we host.
+  lines, the app goes to where it is busiest. "Try it elsewhere: Freiburg" loads Freiburg's, which we host.
+  The Mobility Database doesn't list every operator (London's TfL entry is deprecated, so only a regional
+  operator's feed shows there); the panel says to look for the operator's GTFS file and load it.
   Lines are painted in their mode's colour (trains green, U-Bahn blue and dashed, trams red, buses grey,
   ferries dark yellow); replays at 10 minutes or an hour a second leave fading trails. It's the plan, not
   live, so delays don't show.
@@ -50,32 +52,47 @@ shows over whichever layer you pick.
   2022 census (average rent per m² in 100 m squares: download the 9 MB ZIP and load it as it is), CBS for
   the Netherlands (home values per neighbourhood, incomes per district, loaded in one tap for the square),
   and Census Reporter for the US (median home value and household income per block group: download your
-  county as GeoJSON). Any GeoJSON or CSV with values per area works too: grid squares (the INSPIRE codes
-  the census uses), polygons in longitude/latitude, UTM or Web Mercator, or single points such as sales,
+  county as GeoJSON). Any GeoJSON, CSV or Shapefile (in a ZIP, read with its .prj) with values per area
+  works too: grid squares (the INSPIRE codes the census uses), polygons in longitude/latitude, UTM, Web
+  Mercator or a national grid (`src/geo/crs.ts`), or single points such as sales,
   which only show as the median of each 100 m square with at least five. Five blues, light to dark, each
   hold a fifth of the areas in the square; buildings without a value turn grey. The pin's area is outlined
-  and its value shown, with how it compares. "Try" loads Freiburg's rents or Amsterdam's incomes, which we
-  host. Germany publishes incomes only per town, so the Income layer has no source there yet.
+  and its value shown, with how it compares. "Try it elsewhere" loads Freiburg's rents or Amsterdam's
+  incomes, which we host. Germany publishes incomes only per town, so the Income layer has no source there yet.
 - **People:** the buildings coloured by how many people live in the 100 m square they stand in. Anywhere,
   "Load for this square" reads the JRC's GHS-POP estimate for 2025 straight from its 5.7 GB GeoTIFF on S3,
   only the tiles the square needs (`src/data/sources/ghsPop.ts`: range reads, Mollweide, deflate in the
   browser); the panel calls it an estimate, since it spreads census counts over buildings by their volume
   and runs high where buildings hold offices. Counted where a census publishes 100 m squares: CBS in the
   Netherlands in one tap (`src/data/sources/cbsSquares.ts`), Germany's 2022 census as an 18 MB ZIP to
-  load as it is. "Try" loads Freiburg's census, which we host.
+  load as it is. "Try it elsewhere" loads Freiburg's census, which we host.
 - **Noise (Hamburg, Berlin):** road traffic noise from the city's strategic noise map (2022, Lden: day,
   evening and night, with the evening counting 5 dB more and the night 10 dB more), painted on the ground
   in five purples from 55 dB to 75 dB and more, with the share of the square at each level and the loudest
   level within 15 m of the pin (its facade). The map comes from the city's WMS as a picture for the square;
-  its colours are read back into classes (`src/data/sources/noiseMaps.ts`). Elsewhere the panel offers
-  Hamburg and Berlin. A Europe-wide map (the EEA's) can follow once its servers are back.
+  its colours are read back into classes (`src/data/sources/noiseMaps.ts`). Anywhere, a noise map of the
+  user's own: a Shapefile (a ZIP, or its parts picked together), GeoJSON or CSV, as EU cities of over
+  100,000 people publish every five years. The Lden map is picked over Lnight, the column in dB found by
+  its values (`src/data/match/noiseFile.ts`), and its areas painted into the same classes as the city
+  servers' maps, holes kept. Where no map is known, the panel says where they come from and offers
+  Hamburg and Berlin under "Try it elsewhere". A Europe-wide map (the EEA's) can follow once its servers
+  are back.
 - **Air:** fine dust (PM2.5) now, anywhere people run sensors: the low-cost sensors of
   [Sensor.Community](https://sensor.community/) on balconies and in gardens, their last 5 minutes, as
   discs coloured against the WHO's guideline, with the median of the square (sensors up to 3 km around it
   when there are none inside). They aren't official stations: in fog they read too high, so readings at
   85 % humidity or more get a dashed rim. In Berlin also **NO₂ per street**: the city's model of the
   yearly mean along its main streets (2020, with a forecast for 2025), coloured against the EU limit of
-  40 µg/m³, with the street at the pin.
+  40 µg/m³, with the street at the pin. Either view takes a file of the user's own instead
+  (`src/data/match/airFile.ts`): an archive's fine dust (Sensor.Community's daily CSV, OpenAQ's exports),
+  NO₂ per street (lines) or at diffusion tubes and stations (points), its column found by name (`no2_2023`
+  before `no2_2019`; OpenAQ's `parameter`/`value` rows).
+- **Files of your own** (`src/data/sources/geoFile.ts`, `shapefile.ts`): Shapefiles are read from the
+  format's description, no library: points, lines and polygons, the .dbf's columns in UTF-8 or Windows-1252.
+  A projection comes from the .prj, the GeoJSON's `crs`, or where the file lands: UTM, Web Mercator, the
+  European grid, Britain's National Grid, the Dutch RD grid, Lambert 93, Swiss LV95/LV03 and German
+  Gauss–Krüger (each checked against PROJ within 3 m, `tests/crs.test.ts`). Only what meets the square is
+  kept; the file's extent lets the panel offer to go where it has data.
 - **Your route:** load a GPX or TCX file (Strava, Garmin, a race website) and pick the stretch to show; the
   model follows it, over any layer. On Steepness the line takes the steepness colours (and only the route is
   coloured), with start, finish, km markers and the steepest climbs labelled, a replay at the recorded pace,
@@ -238,12 +255,12 @@ square shown go to the City of Hamburg's traffic server to fetch its counts. A t
 read in your browser and never uploaded or stored; reloading the page forgets it. "Find timetables for
 this place" downloads the Mobility Database's whole list (the same for everyone) and picks from it on your
 device; loading one downloads it from the Mobility Database, which so learns which timetable, not where.
-A file of values for Homes or Income is read in your browser and never uploaded or stored; share links
-carry the layer, not the file. "Load for this square" (CBS) asks PDOK's server for the square's
+A file of values for Homes, Income or People, a noise map or readings of the air is read in your browser
+and never uploaded or stored; share links carry the layer, not the file. "Load for this square" (CBS) asks PDOK's server for the square's
 corners, as the traffic layer does; the other sources are links you open yourself. The People estimate
 is read from the JRC's file on Amazon S3, only the parts for the square shown, so that server learns
-which part of the world is looked at. With Noise on in Hamburg or Berlin, the square's corners go to that
-city's noise map server; with Air on, the square's corners (and 3 km around) go to Sensor.Community's
+which part of the world is looked at. With Noise on in Hamburg or Berlin (and no noise map of your own
+shown), the square's corners go to that city's noise map server; with Air on, the square's corners (and 3 km around) go to Sensor.Community's
 server, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
 
 ## Known limitations
@@ -260,7 +277,7 @@ server, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
 - **Colour the blocks.** The OpenMapTiles building layer has a `colour` field (from OSM
   `building:colour` / `building:material`) where mappers recorded one, so a "real colours" style is
   cheap. Letting people paint their own house builds on the pin, which already marks one building.
-- **More layers:** water, energy, noise; and suggestions of open sources from users, stored as links and
+- **More layers:** water, energy; and suggestions of open sources from users, stored as links and
   checked before they're listed.
 - **Photos on the buildings.** Aerial imagery on roofs and ground is the realistic first step —
   the hard part is an imagery licence that allows it. Street-level photos on façades are a much
@@ -301,8 +318,10 @@ never leaves the browser. People (`e2e/fixtures/people.mjs`, a made-up tiled Geo
 the estimate read range by range, CBS's squares in pieces, the census example. Noise and Air
 (`e2e/fixtures/environment.mjs`: a made-up noise map PNG, sensors and street sections): a place without a
 noise map and the cities offered, Hamburg's map with its shares and the pin, the sensors with their median
-and a humid one, a place with no sensor inside, NO₂ outside Berlin and in Berlin, and a phone. It fails on
-any console error.
+and a humid one, a place with no sensor inside, NO₂ outside Berlin and in Berlin, and a phone; files of
+one's own (`e2e/fixtures/owndata.mjs`: a noise map as a Shapefile ZIP with Lden and Lnight, an archive's
+fine dust as CSV, NO₂ per street as GeoJSON) where nothing is known, a file for elsewhere and going there,
+and the user's map shown over a city's without asking its server. It fails on any console error.
 
 ## Licence
 

@@ -53,6 +53,15 @@ The contracts are in `src/data/types.ts`. Four worked examples:
   colours buildings through `CityModel.setBuildingTint` and outlines areas on the ground; `ui/areas.ts` is
   one controller per layer. Examples in `public/areas/`; the fixture `e2e/fixtures/areas.mjs`.
 
+**Where there's no data: the user's own file first, other cities second.** A layer that reads one
+city's server must also take a file (`ui/ownFile.ts` builds the panel's part: where such files come
+from, the button, the file's name and column, Remove; `sources/geoFile.ts` reads Shapefiles, GeoJSON
+and CSV in any grid `geo/crs.ts` knows, cut to the square, with the file's extent to go to). Say plainly
+that no data is known for the place, say where such files usually come from (no unverified links), and
+offer other cities' data only on a "Try it elsewhere:" line under that, with the city's name
+(`t.cities`). Don't explain or credit another city's data where it isn't shown. The user's file wins
+over a server, and the server isn't asked while it's shown.
+
 **No worldwide catalogue? Keep a short list, and check each entry.** For data published country by
 country, list the sources you have actually opened: the file's format, its columns, its licence, whether a
 browser may read the server (CORS) and how big it is. Say plainly where there's none (Germany publishes
