@@ -58,7 +58,7 @@ describe('map projections', () => {
     const [lon] = toLonLatFor(4647)!(x + 32000000, y);
     expect(lon).toBeCloseTo(9.96, 6);
     // the Dutch national grid isn't one we know: the app asks for longitude and latitude
-    expect(toLonLatFor(28992)).toBeNull();
+    expect(toLonLatFor(3006)).toBeNull();
   });
 });
 
@@ -158,7 +158,7 @@ describe('reading files for a square', () => {
       expect(s).toHaveLength(4);
       expect(insideShape(s[0], 800, 800)).toBe(true);
     }
-    expect(await problem(cut(JSON.stringify({ ...projected, crs: { type: 'name', properties: { name: 'EPSG:28992' } } })))).toBe('projection');
+    expect(await problem(cut(JSON.stringify({ ...projected, crs: { type: 'name', properties: { name: 'EPSG:3006' } } })))).toBe('projection');
   });
 
   it('reads Census Reporter’s download: a ZIP with GeoJSON and the columns’ titles', async () => {
