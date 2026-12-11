@@ -120,7 +120,7 @@ Design notes:
   painted again only when the heights change (the sea is levelled, roofs are taken out of the
   ground) or the snow line moves. Painting takes 0.04–0.07 s for 1024 × 1024 px (phones, and squares
   up to 2.5 km) and 0.11–0.13 s for the largest picture, 1536 × 1536 px, in the browser test; with
-  the processor slowed four times, 0.35 s for the largest.
+  the processor slowed four times, 0.3–0.4 s for the largest.
 
   Light and shade are not in the picture. In this look the ground's material lights the surface
   evenly and then shades it as a relief map is shaded (`materials.ts`): a hillshade from the
