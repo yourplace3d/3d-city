@@ -184,7 +184,7 @@ export function no2GeoJson(c) {
     type: 'FeatureCollection',
     features: values.map((v, k) => ({
       type: 'Feature',
-      properties: { strassenname: `Street ${k + 1}`, no2_2019: v + 4, no2_2023: v, dtv: 10000 + k },
+      properties: { strassenname: `Street ${k + 1}`, no2_2019: v + 4, no2_2023: v, index_no2: v / 40, dtv: 10000 + k },
       geometry: { type: 'LineString', coordinates: [at(c, -900, 600 - k * 300), at(c, 0, 600 - k * 300), at(c, 900, 600 - k * 300)] },
     })),
   };

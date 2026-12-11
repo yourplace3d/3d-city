@@ -16,9 +16,15 @@ import type { AirKind } from '../../state';
 const MAX_UG = 900;
 
 /** How each kind's column is named in the files we know. */
-const NAMED: Record<AirKind, (plain: string) => boolean> = {
+const NAMED_AS: Record<AirKind, (plain: string) => boolean> = {
   pm25: (s) => s.startsWith('pm25') || s === 'p2' || /^(mean|avg|average)pm25/.test(s) || s.endsWith('pm25'),
   no2: (s) => s.startsWith('no2') || s.endsWith('no2') || /^(jm|jmw|annualmean|mean)no2/.test(s) || s.includes('stickstoffdioxid') || s.includes('nitrogendioxide'),
+};
+/** Columns about a pollutant that aren't its concentration: an index, a share, people affected, a count. */
+const NOT_VALUE = /^(index|idx|anteil|share|ratio|rank|rang|betrof|nbetrof|affected|count|anzahl|dur|exceed|ueberschr)/;
+const NAMED: Record<AirKind, (plain: string) => boolean> = {
+  pm25: (s) => NAMED_AS.pm25(s) && !NOT_VALUE.test(s),
+  no2: (s) => NAMED_AS.no2(s) && !NOT_VALUE.test(s),
 };
 
 const PARAMETER = /^(parameter|pollutant|schadstoff|komponente|component|parametername)$/;
