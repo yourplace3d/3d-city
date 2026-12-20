@@ -18,7 +18,8 @@
 --   app 'yourplace' (Your Place, yourplace3d.github.io/3d-city):
 --     open     the app opened, counted once a page load when it is first touched, clicked, scrolled or
 --              typed in (link checkers and search engines that run the page touch nothing)
---     model    a model finished building: a place opened, or opened again at another size
+--     model    a model finished building: a place opened, or opened again at another size; detail '4km' when
+--              it was 4 km across or more (the largest area), else empty: sum both for all models
 --     poster   a poster saved; detail 'view' (the 3D view) or 'map' (the street map)
 --     print    a 3D print file saved, one square, tiles or a whole map; detail 'stl' or '3mf' (colour)
 --   app 'data' (Your Place · Data, yourplace3d.github.io/3dcitydata):
@@ -49,7 +50,7 @@ create table if not exists public.app_counts (
   constraint app_counts_pkey primary key (day, app, event, detail)
 );
 comment on table public.app_counts is
-  'Per day (UTC), how much Your Place (app yourplace: open, model, poster view/map, print stl/3mf) and Your Place · Data (app data: open, layer steep/traffic/transit/homes/income/people/noise/air/other) are used; limited: a minute over the rate limit. Counts only, nothing about the visitor. Written through count_app(); see docs/supabase/counts.sql in yourplace3d/3d-city.';
+  'Per day (UTC), how much Your Place (app yourplace: open, model ''/4km, poster view/map, print stl/3mf) and Your Place · Data (app data: open, layer steep/traffic/transit/homes/income/people/noise/air/other) are used; limited: a minute over the rate limit. Counts only, nothing about the visitor. Written through count_app(); see docs/supabase/counts.sql in yourplace3d/3d-city.';
 
 -- the rate limit's tally: calls per app and minute, kept for an hour
 create table if not exists public.app_count_minutes (
@@ -85,7 +86,8 @@ begin
     if e is null or e not in ('open', 'model', 'poster', 'print') then return; end if;
     if e = 'poster' and d not in ('view', 'map') then d := 'other'; end if;
     if e = 'print' and d not in ('stl', '3mf') then d := 'other'; end if;
-    if e in ('open', 'model') then d := ''; end if;
+    if e = 'model' and d <> '4km' then d := ''; end if;
+    if e = 'open' then d := ''; end if;
   elsif a = 'data' then
     if e is null or e not in ('open', 'layer') then return; end if;
     if e = 'layer' and d not in ('steep', 'traffic', 'transit', 'homes', 'income', 'people', 'noise', 'air') then d := 'other'; end if;
