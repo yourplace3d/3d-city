@@ -3,6 +3,7 @@
 ## 1.10.0 — unreleased
 
 - Anonymous usage counts, to see how much Your Place is used: the app opened, a model built, a poster or a 3D print file saved each add one to a number for the day. Nothing about the visitor is sent or kept: no ID, no cookie, nothing stored on the device, not the place. Counted only once the page is touched, so link checkers and search engines don't count; never in the way, so the app works the same when the counter is slow, down or blocked. The about page says what is counted. The database part is `docs/supabase/counts.sql`.
+- The usage counts also tell whether a model was built at the largest size, 4 km across: to see how many want the largest area. Still one number per day, nothing about the visitor or the place.
 
 ## 1.9.1 — 2026-12-04
 

@@ -93,6 +93,14 @@ describe('count', () => {
     expect(fetch).toHaveBeenCalledTimes(100);
   });
 
+  it("tells a model of 4 km or more apart, and nothing else about it", async () => {
+    const { modelDetail } = await load();
+    expect(modelDetail(300)).toBe('');
+    expect(modelDetail(3900)).toBe('');
+    expect(modelDetail(4000)).toBe('4km');
+    expect(modelDetail(20000)).toBe('4km');
+  });
+
   it('counts nothing from the dev server or this computer', async () => {
     const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
     vi.stubGlobal('fetch', fetch);

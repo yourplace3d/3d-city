@@ -25,7 +25,7 @@ import { MAP_COLOURS, MAP_PALETTES, type MapPalette } from './export/streetMap';
 import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
 import { StatusView } from './ui/status';
-import { count } from './count';
+import { count, modelDetail } from './count';
 import { inApp, linkAboutPage, markApp, webAddress } from './ios/app';
 import { area, direction, distance, num, scale as localScale, t, translatePage } from './i18n';
 
@@ -434,7 +434,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   if (debug.stage === 'ready') {
     showGestureTip();
     offerOwnPlace();
-    count('model');
+    count('model', modelDetail(size));
   }
 }
 
