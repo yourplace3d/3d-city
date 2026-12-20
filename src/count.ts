@@ -3,7 +3,7 @@
  * print file saved. Each adds 1 to a number for the day in a small database (`docs/supabase/counts.sql`).
  *
  * What is sent is the app's name, the event and, for a poster or a print, one word (view or map, stl or
- * 3mf). Nothing about the visitor: no ID, no cookie, nothing kept in the browser, not the place, not the
+ * 3mf); for a model, '4km' when it was 4 km across or more, the largest area. Nothing about the visitor: no ID, no cookie, nothing kept in the browser, not the place, not the
  * page's address. Like any request it reaches the server from the visitor's internet address, which the
  * count does not keep. The about page says so.
  *
@@ -25,6 +25,14 @@ const APP = 'yourplace';
 const MOST = 100;
 
 export type CountEvent = 'open' | 'model' | 'poster' | 'print';
+
+/**
+ * A model's one word of detail: '4km' when it was 4 km across or more (the largest area today), else none.
+ * Fixed at 4 km rather than the largest area, so the number keeps its meaning if that ever changes.
+ */
+export function modelDetail(size: number): '' | '4km' {
+  return size >= 4000 ? '4km' : '';
+}
 
 /** Not counted: a program driving the browser, the dev server, a page from this computer. */
 function quiet(): boolean {
