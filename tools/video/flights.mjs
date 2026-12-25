@@ -28,8 +28,8 @@ const RECORD = args.includes('--record');
 const CODE = arg('airport', 'LHR').toUpperCase();
 const FORMAT = arg('format', '16x9');
 const RECORD_S = Number(arg('seconds', '240'));
-const SPEED = Number(arg('speed', '8'));
-const SECONDS = Number(arg('length', '20'));
+const SPEED = Number(arg('speed', '12'));
+const SECONDS = Number(arg('length', '19'));
 const SITE = process.env.SITE ?? 'yourplace3d.github.io/3dcitydata';
 const FPS = 30;
 const [WIDTH, HEIGHT] = FORMAT === '4x5' ? [1080, 1350] : [1920, 1080];
@@ -208,24 +208,38 @@ for (let i = 0; i < total; i++) {
   const s = i / FPS;
   const u = i / (total - 1);
   const t = ease(u);
-  const cam = { azimuth: cam0.azimuth + lerp([-14, 22], t), tilt: lerp([34, 46], t), distance: cam0.distance * lerp([0.98, 0.78], t), targetE: 0, targetN: 0 };
+  const cam = { azimuth: cam0.azimuth + lerp([-14, 24], t), tilt: lerp([34, 50], t), distance: cam0.distance * lerp([0.96, 0.62], t), targetE: 0, targetN: 0 };
   const dip = PREVIEW ? 0 : Math.max(0, Math.min(1, Math.max(1 - s / (DIP_S * 1.6), (s - (SECONDS - DIP_S)) / DIP_S)));
   const cap = PREVIEW ? 1 : Math.max(0, Math.min(1, Math.min((s - 0.3) / 0.4, (SECONDS - 0.25 - s) / 0.35)));
   const when = clock.format(recordedAt + (i * frameMs));
-  // a quarter of the way in, the lowest arriving plane is picked: its card shows where it comes from,
-  // and it lands on the model, in the accent colour
-  const pick = !picked && u >= 0.25;
-  if (pick) picked = true;
-  await page.evaluate(({ cam, dip, cap, when, pick }) => {
+  // from a fifth of the way in, a plane over the airport that is landing, taking off or on the runway
+  // is picked (or, by 60 %, any plane drawn): its card shows its route, and it moves in the accent colour
+  const pick = !picked && u >= 0.2 ? (u >= 0.6 ? 'any' : 'moving') : '';
+  const did = await page.evaluate(({ cam, dip, cap, when, pick }) => {
     const yp = window.__yourPlace;
     yp.setCamera(cam);
-    if (pick) document.querySelector('#flights-board-list .flight-row')?.click();
+    let did = false;
+    if (pick) {
+      const f = yp.flights();
+      const drawn = new Set(f.planes.map((p) => p.hex));
+      const rows = f.board.filter((r) => drawn.has(r.hex));
+      const row = rows.find((r) => /descending|climbing|On the runway/.test(r.detail)) ?? (pick === 'any' ? rows[0] : null);
+      if (row) {
+        document.querySelector(`#flights-board-list .flight-row[data-hex="${row.hex}"]`)?.click();
+        did = true;
+      }
+    }
     const p = document.getElementById('promo');
     p.style.setProperty('--dip', dip);
     p.style.setProperty('--cap', cap);
     p.querySelector('.clock').textContent = when;
     p.querySelector('.clock').hidden = !when;
+    return did;
   }, { cam, dip, cap, when: AIRPORT.icao.startsWith('EG') ? `${when} London time` : '', pick });
+  if (did) {
+    picked = true;
+    console.log(`  picked at ${Math.round(u * 100)} %: ${(await page.evaluate(() => window.__yourPlace.flights().pickedText?.title)) ?? '?'}`);
+  }
   await page.clock.fastForward(frameMs);
   if (picks && !picks.includes(i)) continue;
   await shot(PREVIEW ? join(out, `preview-flights-${FORMAT}-${i}.jpg`) : framePath(n++));
