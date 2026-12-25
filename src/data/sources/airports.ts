@@ -99,6 +99,41 @@ export function airportByCode(list: Airport[], code: string): Airport | null {
   return list.find((a) => a.iata === c) ?? list.find((a) => a.icao === c) ?? null;
 }
 
+/** Words that mean "airport" in the languages people search in; with one, a search is for an airport. */
+const AIRPORT_WORDS = new Set([
+  'airport', 'airports', 'international', 'intl', 'aeroport', 'aeropuerto', 'aeroporto', 'aeroportos', 'aerodromo', 'flughafen',
+  'flugplatz', 'flughafens', 'luchthaven', 'lufthavn', 'flygplats', 'lentoasema', 'lotnisko', 'letiste', 'repuloter', 'havalimani',
+  'havaalani', 'aerodrom', 'aeropuertos', 'aeroportul', 'zracna', 'luka',
+]);
+
+/** Lower case, without accents: "Zürich" → "zurich". */
+export function fold(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/**
+ * Airports a search means. A code ("ZRH", "zrh", "LSZH") is that airport. Otherwise only a search
+ * with a word for airport in it ("Zurich Airport", "Flughafen Zürich", "aeropuerto de Madrid")
+ * looks at names and towns: every other word must begin a word of either. Large airports first.
+ */
+export function searchAirports(list: Airport[], q: string, max = 3): Airport[] {
+  const code = q.trim();
+  if (/^[A-Za-z0-9]{3,4}$/.test(code)) {
+    const a = airportByCode(list, code);
+    if (a) return [a];
+  }
+  const words = fold(q).split(/[^a-z0-9]+/).filter(Boolean);
+  if (!words.some((w) => AIRPORT_WORDS.has(w))) return [];
+  const rest = words.filter((w) => !AIRPORT_WORDS.has(w) && w.length >= 2 && !['de', 'di', 'da', 'do', 'del', 'of', 'the', 'la', 'le', 'el', 'am'].includes(w));
+  if (!rest.length) return [];
+  const out: Airport[] = [];
+  for (const a of list) {
+    const hay = fold(`${a.name} ${a.city}`).split(/[^a-z0-9]+/);
+    if (rest.every((w) => hay.some((h) => h.startsWith(w)))) out.push(a);
+  }
+  return out.sort((a, b) => Number(b.large) - Number(a.large)).slice(0, max);
+}
+
 /** How an airport is named in the panel: "Amsterdam Airport Schiphol (AMS)". */
 export function airportLabel(a: Airport): string {
   return a.iata ? `${a.name} (${a.iata})` : a.name;
