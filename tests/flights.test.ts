@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { flightsUrl, parseFlights, radiusNm, FlightsProblem } from '../src/data/sources/flights';
-import { airportByCode, airportLabel, airportsNear, fold, parseAirports, searchAirports, AirportsProblem } from '../src/data/sources/airports';
+import { airportByCode, airportLabel, airportsNear, fold, parseAirports, searchAirports, shortName, AirportsProblem } from '../src/data/sources/airports';
 import { airportPlace, withAirports } from '../src/ui/search';
 import { placeKind } from '../src/geo/geocode';
 import { airlineOf, callsignKey, legAt, parseAirlines, parseRoutes, routeUrl } from '../src/data/sources/routes';
@@ -134,6 +134,10 @@ describe('airports (OurAirports)', () => {
     expect(names('Zurich')).toEqual([]);
     expect(names('airport')).toEqual([]);
     expect(fold('Zürich Flughafen')).toBe('zurich flughafen');
+    // airports by their short name in routes: no generic words, no space left before a comma
+    expect(shortName(airportByCode(list, 'TRD')!)).toBe('Trondheim, Værnes');
+    expect(shortName(airportByCode(list, 'LIN')!)).toBe('Milano Linate');
+    expect(shortName(airportByCode(list, 'AMS')!)).toBe('Amsterdam Schiphol');
   });
 
   it('puts the airport first in the suggestions, unless a place is called what was typed', () => {

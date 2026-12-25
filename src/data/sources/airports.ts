@@ -142,6 +142,7 @@ export function shortName(a: Airport): string {
   const s = a.name
     .replace(/\b(international|intercontinental|regional|municipal|airport|airfield|aerodrome|air base|intl\.?)\b/gi, '')
     .replace(/\s+/g, ' ')
+    .replace(/\s+,/g, ',')
     .replace(/^[\s\-–,]+|[\s\-–,]+$/g, '')
     .trim();
   return s || a.city || a.icao;
