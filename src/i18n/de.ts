@@ -393,6 +393,8 @@ export const de: Messages = {
   flightsOnGround: (n: number) => (n === 1 ? '1 Flugzeug am Boden' : `${n} Flugzeuge am Boden`),
   flightsSummaryOne: (what: string) => `Gerade über dem Ausschnitt: ${what}.`,
   flightsNone: 'Gerade kein Flugzeug über dem Ausschnitt.',
+  flightsNoneAround: (km: string) => `Der Dienst sieht gerade kein Flugzeug im Ausschnitt oder im Umkreis von ${km} km. Nahe am Boden sind Flugzeuge nur zu sehen, wo ein Empfänger Freiwilliger in der Nähe steht.`,
+  flightsBusier: 'Anderen Flughafen ausprobieren:',
   flightsMore: (n: number) => (n === 1 ? '1 weiteres, höher oder in der Nähe, wird nicht gezeigt.' : `${n} weitere, höher oder in der Nähe, werden nicht gezeigt.`),
   flightsUpdated: (time: string) => `Stand ${time}.`,
   flightsAirportHere: (names: string) => `Im Ausschnitt: ${names}.`,

@@ -12,6 +12,7 @@ const SCHIPHOL = { lat: 52.3086, lon: 4.7639 };
 const STUTTGART = { lat: 48.7765, lon: 9.1772 };
 const STUTTGART_AIRPORT = { lat: 48.6899, lon: 9.222 };
 const ZURICH_AIRPORT = { lat: 47.4581, lon: 8.5481 };
+const HANNOVER_AIRPORT = { lat: 52.4611, lon: 9.6851 };
 
 export async function flightsChecks({ browser, base, routeAll, expect, watchConsole, settle, shot }) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
@@ -48,7 +49,7 @@ export async function flightsChecks({ browser, base, routeAll, expect, watchCons
   await ready();
   await settle(page, 600);
   let f = await flights();
-  expect(asked.length === 1 && /flights\?lat=52\.31&lon=4\.76&dist=4$/.test(asked[0]), `the relay is asked once for the square and 3 km around, its place rounded (${asked[0]?.split('/v1/')[1]})`);
+  expect(asked.length === 1 && /flights\?lat=52\.31&lon=4\.76&dist=16$/.test(asked[0]), `the relay is asked once for the square and 25 km around, its place rounded (${asked[0]?.split('/v1/')[1]})`);
   expect(f.shown && JSON.stringify(f.inside) === '["EHAM"]' && /^In the square: Amsterdam Airport Schiphol \(AMS\)\.$/.test(await text('#flights-airport')), `the airport in the square is named (${await text('#flights-airport')})`);
   expect(f.counts.air === 2 && f.counts.ground === 2 && f.counts.more === 2 && f.tracked === 6 && f.drawn === 4, `planes on the ground and landing are drawn; the one far above and the one outside are counted; the apron car is left out (${JSON.stringify(f.counts)}, ${f.tracked} tracked)`);
   expect(
@@ -144,6 +145,21 @@ export async function flightsChecks({ browser, base, routeAll, expect, watchCons
   f = await flights();
   s = await page.evaluate(() => window.__yourPlace.state());
   expect(s.data === 'flights' && s.size === 4000 && JSON.stringify(f.inside) === '["EHAM"]', `“eham” and Enter opens Schiphol with Flights on (${s.data}, ${f.inside})`);
+
+  // ---- a quiet airport: nothing seen, so it says why that can be, and offers other airports
+  await page.evaluate((c) => (location.hash = `lat=${c.lat}&lon=${c.lon}&km=4&ex=1.5&dl=flights`), HANNOVER_AIRPORT);
+  await moved(HANNOVER_AIRPORT);
+  await ready();
+  f = await flights();
+  expect(
+    f.tracked === 0 && JSON.stringify(f.inside) === '["EDDV"]' && /^The feed sees no plane in or within 25 km of the square right now\. Near the ground, planes are only seen where a volunteer’s receiver is close by\./.test(await text('#flights-summary')),
+    `a quiet airport says the feed sees no plane, and why that can be (${await text('#flights-summary')})`,
+  );
+  expect(f.busier.length === 3 && !f.busier.includes('EDDV') && /^Try another airport: .+ \(\w{3}\), .+, .+$/.test(await text('#flights-busier')), `and offers other airports nearby (${await text('#flights-busier')})`);
+  const other = f.busier[0];
+  await page.click(`#flights-busier button[data-airport="${other}"]`);
+  await page.waitForFunction((icao) => JSON.stringify(window.__yourPlace.flights()?.inside) === JSON.stringify([icao]), other, { timeout: 120000 }).catch(() => undefined);
+  expect(JSON.stringify((await flights()).inside) === JSON.stringify([other]), `one opens with Flights on (${other})`);
 
   // ---- the panel on a phone
   await page.setViewportSize({ width: 390, height: 844 });

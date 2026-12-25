@@ -23,6 +23,7 @@ import { AIRPORTS_ATTRIBUTION, airportLabel, airportsNear, loadAirports, shortNa
 import { fetchFlights, FLIGHTS_ATTRIBUTION, FlightsProblem } from '../data/sources/flights';
 import { flightAt, overSquare, planeLength, toFlights, type Flight } from '../data/match/flights';
 import { FlightsDisplay, TRAIL_POINTS, type PlaneDraw } from '../data/display/flights';
+import { labelSize } from '../data/display/label';
 import { airlineOf, callsignKey, legAt, loadAirlines, loadRoutes, ROUTES_ATTRIBUTION, type Airline } from '../data/sources/routes';
 import type { Attribution } from '../data/types';
 
@@ -40,8 +41,19 @@ export interface FlightsHost {
 const POLL_MS = 10_000;
 /** After a failure, asked again after this long (ms). */
 const RETRY_MS = 30_000;
-/** Planes are asked for this far around the square too (m), so they're known as they fly in. */
-const MARGIN_M = 3000;
+/**
+ * Planes are asked for this far around the square too (m): those approaching and leaving are listed
+ * (not drawn) before they reach it, and a quiet airport still shows what's around.
+ */
+const MARGIN_M = 25_000;
+/** In the list, besides the planes over the square and those of its airport: the low ones around (m over the ground)… */
+const LIST_BELOW_M = 3000;
+/** … and when there's none of those, the nearest few. */
+const LIST_NEAREST = 5;
+/** Other airports to offer when no plane is seen: large ones within this far (m)… */
+const BUSIER_M = 400_000;
+/** … this many. */
+const BUSIER_COUNT = 3;
 /** Planes are drawn up to this share of the square's width over the ground. */
 const CEILING = 0.5;
 /** A plane slides from where it was drawn to its new place over this long (ms). */
@@ -368,16 +380,16 @@ export class FlightsController {
     const speed = (hex: string) => this.tracked.get(hex)?.f.speedKmh ?? 0;
     const rank = (p: PlaneDraw) => (p.hex === this.picked ? 4e6 : 0) + (p.onGround ? 0 : 2e6) + (this.labelled.has(p.hex) ? 1e6 : 0) + speed(p.hex);
     list.sort((a, b) => rank(b) - rank(a));
-    // a label is about 2.6 % of the view high (display/label.ts), its width by its letters
-    const h = this.host.viewer.canvas.clientHeight * 0.026;
+    const view = this.host.viewer.canvas.clientHeight;
     const kept: Array<[number, number, number, number]> = [];
     this.labelled.clear();
     for (const p of list) {
       if (!p.label) continue;
       const y = model.groundY(p.e, p.n) + p.h + p.length * 0.31;
       const s = this.host.viewer.screenPoint(p.e, p.n, y);
-      const w = (0.3 * p.label.length + 0.8) * h;
-      const box: [number, number, number, number] = [s.x - w / 2 - 3, s.y - h * 1.3 - 3, s.x + w / 2 + 3, s.y + 3];
+      // the label's real size on screen (display/label.ts), anchored at its tail's tip
+      const { width: w, height: h } = labelSize(p.label, this.host.viewer.camera, view);
+      const box: [number, number, number, number] = [s.x - w / 2 - 3, s.y - h - 3, s.x + w / 2 + 3, s.y + 3];
       if (kept.some((k) => box[0] < k[2] && box[2] > k[0] && box[1] < k[3] && box[3] > k[1])) {
         p.label = '';
         continue;
@@ -413,6 +425,8 @@ export class FlightsController {
     if (!this.shown() || this.status !== 'ready' || !this.answered) return null;
     const { air, ground, more } = this.counts;
     const what = [air ? t.flightsInAir(air) : '', ground ? t.flightsOnGround(ground) : ''].filter(Boolean);
+    // nothing at all within reach: say so, and why that can be
+    if (!this.tracked.size) return t.flightsNoneAround(num(Math.round(MARGIN_M / 1000)));
     const parts = [what.length === 2 ? t.flightsSummary(what[0], what[1]) : what.length ? t.flightsSummaryOne(what[0]) : t.flightsNone];
     if (more) parts.push(t.flightsMore(more));
     return parts.join(' ');
@@ -489,19 +503,39 @@ export class FlightsController {
    * leaving it, then the others in the air, then those on the ground (fastest first).
    */
   private board(): Array<{ hex: string; name: string; detail: string; rank: number }> {
+    const model = this.host.model();
+    const size = model?.sizeM ?? 0;
     const here = this.airportsHere()?.inside[0]?.airport.icao ?? '';
-    const rows = [...this.tracked].map(([hex, x]) => {
+    const now = Date.now();
+    const all = [...this.tracked].map(([hex, x]) => {
+      const p = this.where(x, now);
       const route = this.routeOf(x.f);
       const leg = route && here ? legAt(route, here) : null;
+      const over = overSquare(p.e, p.n, size);
+      const agl = p.alt == null || !model ? 0 : p.alt - model.elevationAt(Math.max(-size / 2, Math.min(size / 2, p.e)), Math.max(-size / 2, Math.min(size / 2, p.n)));
       let where = '';
       if (route && leg === 'arriving') where = t.flightsFrom(this.placeOf(route[route.indexOf(here) - 1]));
       else if (route && (leg === 'departing' || leg === 'via')) where = t.flightsTo(this.placeOf(route[route.indexOf(here) + 1]));
       else if (route) where = `${this.placeOf(route[0])} → ${this.placeOf(route[route.length - 1])}`;
-      const alt = this.where(x, Date.now()).alt ?? 0;
+      // outside the square: how far and which way
+      const away = over ? '' : t.towards(distance(Math.hypot(p.e, p.n)), t.compassPoints[compass(p.e, p.n)]);
+      const alt = p.alt ?? 0;
       const rank = x.f.onGround ? 3e6 - (x.f.speedKmh ?? 0) : leg === 'arriving' ? alt : leg ? 1e6 + alt : 2e6 + alt;
-      return { hex, name: this.nameOf(x.f), detail: [where, this.motionOf(x, false)].filter(Boolean).join(' · '), rank };
+      const listed = over || !!leg || x.f.onGround || agl < LIST_BELOW_M;
+      return { hex, name: this.nameOf(x.f), detail: [where, away, this.motionOf(x, false)].filter(Boolean).join(' · '), rank, listed, d: Math.hypot(p.e, p.n) };
     });
-    return rows.sort((a, b) => a.rank - b.rank);
+    let rows = all.filter((r) => r.listed);
+    // a quiet place: the nearest planes, whatever they do
+    if (!rows.length) rows = [...all].sort((a, b) => a.d - b.d).slice(0, LIST_NEAREST);
+    return rows.sort((a, b) => a.rank - b.rank).map(({ hex, name, detail, rank }) => ({ hex, name, detail, rank }));
+  }
+
+  /** Large airports nearby to offer when no plane is seen here, nearest first (not the one in the square): the list has no traffic figures, so it says "another", not "busier". */
+  private busier(): AirportNear[] {
+    const center = this.last?.center;
+    if (!this.airports || !center || this.counts.air + this.counts.ground > 0) return [];
+    const here = new Set(this.airportsHere()?.inside.map((a) => a.airport.icao) ?? []);
+    return airportsNear(this.airports.filter((a) => a.large && !here.has(a.icao)), center, BUSIER_M, BUSIER_COUNT);
   }
 
   private syncPanel(): void {
@@ -529,6 +563,20 @@ export class FlightsController {
     const here = ports?.inside.map((a) => airportLabel(a.airport)).join(', ') ?? '';
     $('flights-airport').hidden = !here;
     $('flights-airport').textContent = here ? t.flightsAirportHere(here) : '';
+    // no plane here: other airports to go to
+    const busier = this.on && this.status === 'ready' && this.shown() ? this.busier() : [];
+    $('flights-busier').hidden = !busier.length;
+    $('flights-busier-list').replaceChildren(
+      ...busier.flatMap((a, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'link-btn';
+        b.dataset.airport = a.airport.icao;
+        b.textContent = a.airport.iata ? `${shortName(a.airport)} (${a.airport.iata})` : shortName(a.airport);
+        b.addEventListener('click', () => this.host.open({ lat: a.airport.lat, lon: a.airport.lon }, AREA_MAX, a.airport.name));
+        return i ? [document.createTextNode(', '), b] : [b];
+      }),
+    );
     const near = ports?.near ?? [];
     $('flights-near').hidden = !(this.on && (near.length || (ports && !ports.inside.length) || this.airportsFailed));
     $('flights-near-title').textContent = this.airportsFailed ? t.flightsAirportsFailed : near.length ? t.flightsNoAirport : t.flightsNoAirportNear;
@@ -617,6 +665,7 @@ export class FlightsController {
       picked: this.picked || null,
       pickedText: this.pickedText(),
       board: this.on && this.status === 'ready' ? this.board().map(({ rank: _r, ...r }) => r) : [],
+      busier: this.busier().map((a) => a.airport.icao),
       airportsLoaded: !!this.airports,
       inside: ports?.inside.map((a) => a.airport.icao) ?? null,
       near: ports?.near.map((a) => ({ icao: a.airport.icao, km: Math.round(a.distanceM / 100) / 10 })) ?? null,

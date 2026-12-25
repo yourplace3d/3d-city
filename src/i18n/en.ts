@@ -401,6 +401,8 @@ export const en = {
   flightsOnGround: (n: number) => (n === 1 ? '1 plane on the ground' : `${n} planes on the ground`),
   flightsSummaryOne: (what: string) => `Over the square right now: ${what}.`,
   flightsNone: 'No plane over the square right now.',
+  flightsNoneAround: (km: string) => `The feed sees no plane in or within ${km} km of the square right now. Near the ground, planes are only seen where a volunteer’s receiver is close by.`,
+  flightsBusier: 'Try another airport:',
   flightsMore: (n: number) => (n === 1 ? '1 more, higher up or nearby, isn’t drawn.' : `${n} more, higher up or nearby, aren’t drawn.`),
   flightsUpdated: (time: string) => `Updated at ${time}.`,
   flightsAirportHere: (names: string) => `In the square: ${names}.`,

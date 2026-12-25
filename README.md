@@ -112,7 +112,9 @@ shows over whichever layer you pick.
   airline names from Virtual Radar Server's standing data (CC0; `src/data/sources/routes.ts`), the airline's
   routes file read from GitHub when one of its planes is seen, the names hosted (`public/airports/airlines.json`).
   Parked planes with their transponder off aren't in any ADS-B feed, so they can't be shown; schedules
-  (times, gates) aren't open data. The airports are OurAirports' large and medium
+  (times, gates) aren't open data. Planes are asked for 25 km around the square: the list shows those
+  approaching and leaving with how far and which way; where none is seen, the panel says why that can be
+  (near the ground, only where a volunteer's receiver is close by) and offers other airports nearby. The airports are OurAirports' large and medium
   ones with scheduled flights, hosted (`public/airports/airports.json`, built by `tools/airports/build.mjs`):
   the panel names the airport in the square, or lists the nearest within 150 km to go to in a 4 km square.
 - **Files of your own** (`src/data/sources/geoFile.ts`, `shapefile.ts`): Shapefiles are read from the

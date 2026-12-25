@@ -11,16 +11,43 @@ const LABEL_SCREEN = 0.026;
 export const CASING = '#fffdf8';
 export const INK = '#1e1c19';
 
+const FONT = "600 30px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+/** the label's canvas: padding each side, the box's height, the tail, the rim */
+const PAD_X = 16;
+const BOX_H = 46;
+const TAIL = 12;
+const LINE = 4;
+let measurer: CanvasRenderingContext2D | null = null;
+
+/**
+ * How big a label is on screen (px), for keeping labels apart: its height follows the camera's
+ * field of view (a sprite that keeps its size on screen is `scale` high at the projection's scale),
+ * its width the text.
+ */
+export function labelSize(text: string, camera: PerspectiveCamera, viewHeight: number): { width: number; height: number } {
+  measurer ??= document.createElement('canvas').getContext('2d');
+  let w = text.length * 17;
+  if (measurer) {
+    measurer.font = FONT;
+    w = measurer.measureText(text).width;
+  }
+  const canvasW = Math.ceil(w) + PAD_X * 2 + LINE;
+  const canvasH = BOX_H + TAIL + LINE;
+  const k = LABEL_SCREEN * Math.min(1, camera.aspect || 1) ** 0.6;
+  const height = (k * camera.projectionMatrix.elements[5] * viewHeight) / 2;
+  return { width: (height * canvasW) / canvasH, height };
+}
+
 /** A rounded label with a small tail; its tip is the sprite's anchor, on the ground. */
 export function makeLabel(text: string, colours: { bg: string; fg: string; border: string }): Sprite {
-  const font = "600 30px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+  const font = FONT;
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d')!;
   ctx.font = font;
-  const padX = 16;
-  const boxH = 46;
-  const tail = 12;
-  const line = 4;
+  const padX = PAD_X;
+  const boxH = BOX_H;
+  const tail = TAIL;
+  const line = LINE;
   const w = Math.ceil(ctx.measureText(text).width) + padX * 2 + line;
   c.width = w;
   c.height = boxH + tail + line;
