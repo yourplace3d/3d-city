@@ -334,6 +334,14 @@
                 <ul class="area-legend" id="air-scale"></ul>
                 <p class="env-summary" id="air-summary"></p>
                 <p class="area-pin" id="air-pin" hidden></p>
+                <p class="env-summary" id="air-weather" hidden></p>
+                <label class="check" id="air-clouds-row" hidden><input type="checkbox" id="air-clouds" checked /> <span><span data-t="airClouds">Drifting clouds</span><br /><small data-t="airCloudsNote">The readings spread between the sensors: thicker and darker where the air is dirtier, fading far from any sensor. They drift with the wind, ten times as fast.</small></span></label>
+              </div>
+              <div class="transit-find" id="air-find" hidden>
+                <button type="button" class="btn btn-wide" id="air-find-btn" data-t="airFind">Find sensors further out</button>
+                <p class="traffic-status" id="air-find-status" role="status" hidden></p>
+                <ul class="feed-list" id="air-found" hidden></ul>
+                <p class="route-note"><span data-t="airFindNote">Sensor.Community’s outdoor sensors up to 30 km away, nearest first. Go to one to see the air around it.</span></p>
               </div>
               <div id="air-own-slot"></div>
               <p class="elsewhere" id="air-elsewhere" hidden><span data-t="elsewhere">Try it elsewhere:</span> <button type="button" class="link-btn" id="air-berlin" data-t="cities.berlin">Berlin</button></p>

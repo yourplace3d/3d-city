@@ -82,7 +82,7 @@
             averaged over a day, evening and night (Lden), with the share of the square at each level and the level at the pin. Hamburg’s and Berlin’s 2022 maps load by themselves;
             anywhere else, load your city’s noise map as a file (a Shapefile, GeoJSON or CSV): cities in the EU with over 100,000 people publish one every five years.</li>
           <li><strong>Air:</strong> fine dust (PM2.5) right now, anywhere, from the low-cost sensors people put up on balconies and in gardens
-            (Sensor.Community, the last 5 minutes); they aren’t official stations and read too high in fog. In Berlin also NO₂ per street:
+            (Sensor.Community, the last 5 minutes), with clouds drifting over the square with the wind where the air is dirtier; they aren’t official stations and read too high in fog. In Berlin also NO₂ per street:
             the city’s model of the yearly mean along its main streets, for 2020 with a forecast for 2025, against the EU limit of 40 µg/m³.
             Anywhere, a file of readings works too: an archive’s fine dust (Sensor.Community’s, OpenAQ’s), or NO₂ per street or at measuring points.</li>
           <li><strong>Flights:</strong> the planes over the square right now, at any airport: taxiing, taking off and landing at their real height,
@@ -121,8 +121,8 @@
             loading one downloads it from the Mobility Database, which so learns which timetable you chose, not where you’re looking.</li>
           <li>“Load for this square” (Homes, Income and People in the Netherlands) asks the Dutch statistics office’s map server (PDOK) for the corners of the square shown; the other sources are links you open yourself.</li>
           <li>With the Noise layer on in Hamburg or Berlin, the corners of the square shown go to that city’s noise map server, which returns the map as a picture (not while a noise map of your own is shown).</li>
-          <li>With the Air layer on, the corners of the square shown (with 3 km around it) go to <a href="https://sensor.community/">Sensor.Community</a>’s server, which returns its sensors’ latest readings;
-            for NO₂ in Berlin they go to the Berlin environmental atlas’s map server.</li>
+          <li>With the Air layer on, the corners of the square shown (with 3 km around it, or up to 30 km when you look for sensors further out) go to <a href="https://sensor.community/">Sensor.Community</a>’s server, which returns its sensors’ latest readings;
+            for NO₂ in Berlin they go to the Berlin environmental atlas’s map server. The middle of the square, rounded to about a kilometre, goes to <a href="https://brightsky.dev/">Bright Sky</a>, which answers with the German weather service’s wind and humidity there.</li>
           <li>With the Flights layer on, the middle of the square, rounded to about a kilometre, goes every 10 seconds to a small relay of ours (on Supabase) and from there to adsb.fi, which returns the planes nearby; the relay keeps the answer for 10 seconds and nothing else.</li>
           <li>The People layer’s estimate is read straight from the European Commission’s file on Amazon Web Services: only the parts for the square shown, so that server learns which part of the world you are looking at.</li>
         </ul>
@@ -178,6 +178,7 @@
           <li>Noise in Hamburg: Freie und Hansestadt Hamburg, Behörde für Umwelt, Klima, Energie und Agrarwirtschaft, strategic noise maps 2022, <a href="https://www.govdata.de/dl-de/zero-2-0">dl-de/zero-2-0</a></li>
           <li>Noise and NO₂ per street in Berlin: Senatsverwaltung für Mobilität, Verkehr, Klimaschutz und Umwelt Berlin, <a href="https://www.berlin.de/umweltatlas/">Umweltatlas</a> (strategic noise maps 2022; traffic air pollution 2020/2025), <a href="https://www.govdata.de/dl-de/zero-2-0">dl-de/zero-2-0</a></li>
           <li>Fine dust: <a href="https://sensor.community/">Sensor.Community</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></li>
+          <li>Wind and humidity: <a href="https://www.dwd.de/">Deutscher Wetterdienst</a> (its open data, measured in Germany, forecast elsewhere), via <a href="https://brightsky.dev/">Bright Sky</a></li>
           <li>Flights: <a href="https://adsb.fi/">adsb.fi</a>, from volunteers’ ADS-B receivers; airports: <a href="https://ourairports.com/">OurAirports</a>, public domain</li>
         </ul>
         <p>
