@@ -393,6 +393,8 @@ export const es: Messages = {
   flightsOnGround: (n: number) => (n === 1 ? '1 avión en tierra' : `${n} aviones en tierra`),
   flightsSummaryOne: (what: string) => `Ahora sobre el cuadrado: ${what}.`,
   flightsNone: 'Ningún avión sobre el cuadrado en este momento.',
+  flightsNoneAround: (km: string) => `El servicio no ve ningún avión en el cuadrado ni a menos de ${km} km en este momento. Cerca del suelo, los aviones solo se ven donde hay un receptor de voluntarios cerca.`,
+  flightsBusier: 'Prueba otro aeropuerto:',
   flightsMore: (n: number) => (n === 1 ? '1 más, más alto o cerca, no se muestra.' : `${n} más, más altos o cerca, no se muestran.`),
   flightsUpdated: (time: string) => `Actualizado a las ${time}.`,
   flightsAirportHere: (names: string) => `En el cuadrado: ${names}.`,

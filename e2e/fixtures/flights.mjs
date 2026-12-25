@@ -2,10 +2,12 @@
  * The flight relay's answer (readsb JSON, as adsb.fi gives it) around any place: two planes on the
  * ground (one taxiing, one parked), two landing low over the square (one with no call sign, as
  * readsb writes it), one cruising far above, one outside the square, and a car on the apron.
+ * Around Hannover Airport the feed sees nothing (a quiet afternoon).
  */
 export function flightsAnswer(url) {
   const lat = Number(/lat=([-\d.]+)/.exec(url)?.[1]);
   const lon = Number(/lon=([-\d.]+)/.exec(url)?.[1]);
+  if (Math.abs(lat - 52.46) < 0.02 && Math.abs(lon - 9.69) < 0.02) return { now: Date.now() / 1000, aircraft: [] };
   const dLat = 1 / 111_200;
   const dLon = 1 / (111_320 * Math.cos((lat * Math.PI) / 180));
   const at = (e, n) => ({ lat: +(lat + n * dLat).toFixed(6), lon: +(lon + e * dLon).toFixed(6) });
