@@ -4,6 +4,7 @@ import { flightsUrl, parseFlights, radiusNm, FlightsProblem } from '../src/data/
 import { airportByCode, airportLabel, airportsNear, fold, parseAirports, searchAirports, AirportsProblem } from '../src/data/sources/airports';
 import { airportPlace, withAirports } from '../src/ui/search';
 import { placeKind } from '../src/geo/geocode';
+import { airlineOf, callsignKey, legAt, parseAirlines, parseRoutes, routeUrl } from '../src/data/sources/routes';
 import { altitudeM, flightAt, localQnh, overSquare, planeLength, toFlights } from '../src/data/match/flights';
 import { typeName } from '../src/ui/flights';
 
@@ -82,9 +83,9 @@ describe('planes on the model', () => {
   });
 
   it('draws planes larger than life, by their category', () => {
-    expect(planeLength('A3', 4000)).toBeCloseTo(96, 0);
+    expect(planeLength('A3', 4000)).toBeCloseTo(112, 0);
     expect(planeLength('A5', 4000)).toBeGreaterThan(planeLength('A3', 4000));
-    expect(planeLength('A1', 1000)).toBeCloseTo(35 * 0.45, 5);
+    expect(planeLength('A1', 1000)).toBeCloseTo(40 * 0.45, 5);
   });
 
   it('writes the maker’s name as people do', () => {
@@ -148,3 +149,34 @@ describe('airports (OurAirports)', () => {
   });
 });
 
+
+describe('routes and airlines (Virtual Radar Server, CC0)', () => {
+  const csv = '\uFEFFCallsign,Code,Number,AirlineCode,AirportCodes\nKLM0,KLM,0,KLM,OKKK-EHAM\nKLM66U,KLM,66U,KLM,LEMD-EHAM\nKLM1234,KLM,1234,KLM,ESGG-EHAM-LFPG\nKLM9,KLM,9,KLM,EHAM\n';
+
+  it('matches call signs as the files write them, and knows their airline', () => {
+    expect(callsignKey('KLM066U')).toBe('KLM66U');
+    expect(callsignKey(' klm1234 ')).toBe('KLM1234');
+    expect(callsignKey('PHBXA')).toBeNull();
+    expect(airlineOf('SWR123')).toBe('SWR');
+    expect(airlineOf('N123AB')).toBeNull();
+    expect(routeUrl('KLM')).toBe('https://raw.githubusercontent.com/vradarserver/standing-data/main/routes/schema-01/K/KLM-all.csv');
+  });
+
+  it('reads an airline’s routes, and says whether a flight arrives, leaves or stops over', () => {
+    const r = parseRoutes(csv);
+    expect(r.get('KLM66U')).toEqual(['LEMD', 'EHAM']);
+    expect(r.get('KLM0')).toEqual(['OKKK', 'EHAM']);
+    expect(r.has('KLM9')).toBe(false);
+    expect(legAt(r.get('KLM66U')!, 'EHAM')).toBe('arriving');
+    expect(legAt(r.get('KLM66U')!, 'LEMD')).toBe('departing');
+    expect(legAt(r.get('KLM1234')!, 'EHAM')).toBe('via');
+    expect(legAt(r.get('KLM1234')!, 'LSZH')).toBeNull();
+  });
+
+  it('hosts the airlines’ names by their code', () => {
+    const m = parseAirlines(JSON.parse(readFileSync('public/airports/airlines.json', 'utf8')));
+    expect(m.size).toBeGreaterThan(5000);
+    expect(m.get('SWR')?.name).toBe('Swiss');
+    expect(m.get('DLH')).toMatchObject({ name: 'Lufthansa', iata: 'LH' });
+  });
+});

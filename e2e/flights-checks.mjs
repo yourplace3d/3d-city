@@ -22,6 +22,14 @@ export async function flightsChecks({ browser, base, routeAll, expect, watchCons
     asked.push(url);
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(flightsAnswer(url)) });
   });
+  // the routes on record, one file per airline: KLM's and Transavia's; the others have none on file
+  const routesAsked = [];
+  await ctx.route(/raw\.githubusercontent\.com\/vradarserver\/standing-data\//, (route) => {
+    const url = route.request().url();
+    routesAsked.push(url.split('/').pop());
+    const rows = { 'KLM-all.csv': 'KLM1234,KLM,1234,KLM,EGLL-EHAM\n', 'TRA-all.csv': 'TRA5,TRA,5,TRA,LEPA-EHAM\n' }[url.split('/').pop()] ?? '';
+    route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: `Callsign,Code,Number,AirlineCode,AirportCodes\n${rows}` });
+  });
   const page = await ctx.newPage();
   watchConsole(page, 'flights');
   const flights = () => page.evaluate(() => window.__yourPlace.flights());
@@ -66,9 +74,26 @@ export async function flightsChecks({ browser, base, routeAll, expect, watchCons
   await page.waitForTimeout(400);
   f = await flights();
   expect(
-    f.picked === 'aa0003' && (await text('#flights-picked')).startsWith('TRA5 · PH-TRA Boeing 737-800 (B738) · ') && /\d+ m up, 259 km\/h, descending/.test(await text('#flights-picked')),
-    `a tap on a plane says what it is, how high and how fast (${await text('#flights-picked')})`,
+    f.picked === 'aa0003' &&
+      (await text('#flights-picked')).startsWith('TRA5 · Transavia · PH-TRA Boeing 737-800 (B738) · Route on record: Palma de Mallorca (PMI) → Amsterdam Schiphol (AMS) · ') &&
+      /\d+ m up, 259 km\/h, descending/.test(await text('#flights-picked')),
+    `a tap on a plane says what it is, whose, where it flies, how high and how fast (${await text('#flights-picked')})`,
   );
+  // every plane tracked in the list: arriving first, then the others in the air, then those on the ground
+  const rows = f.board.map((r) => `${r.name} | ${r.detail}`);
+  expect(
+    f.board.length === 6 && /^TRA5 · Transavia \| from Palma de Mallorca \(PMI\) · \d+ m · descending$/.test(rows[0]) && rows.includes('KLM1234 · KLM | from London Heathrow (LHR) · Taxiing at 28 km/h') && rows.at(-1) === 'EZY88 · easyJet | On the ground, standing' && JSON.stringify(routesAsked.sort()) === '["DLH-all.csv","EZY-all.csv","KLM-all.csv","TRA-all.csv","UAE-all.csv"]',
+    `the list has every plane tracked, with its airline and route, arriving first; each airline’s routes are read once (${rows.join(' / ')}; ${routesAsked})`,
+  );
+  expect(/^Planes at and around Amsterdam Airport Schiphol \(AMS\)$/.test(await text('#flights-board-title')), `the list is titled for the airport (${await text('#flights-board-title')})`);
+  await page.click('#flights-board-list .flight-row[data-hex="aa0001"]');
+  f = await flights();
+  expect(f.picked === 'aa0001' && (await text('#flights-picked')).startsWith('KLM1234 · KLM · PH-BXA'), `a row picks its plane (${await text('#flights-picked')})`);
+  await page.click('#flights-board-list .flight-row[data-hex="aa0001"]');
+  await page.waitForTimeout(200);
+  const again = (await flights()).picked;
+  expect(again === null, `tapping the row again lets go (${again})`);
+  await page.click('#flights-board-list .flight-row[data-hex="aa0003"]');
   await page.click('#flights-unpick');
   expect((await flights()).picked === null && (await page.isHidden('#flights-picked')), 'and the card closes');
   expect(!f.planes.some((p) => p.hex === 'aa0006'), 'a car on the apron is no plane');

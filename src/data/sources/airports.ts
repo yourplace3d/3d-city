@@ -134,6 +134,19 @@ export function searchAirports(list: Airport[], q: string, max = 3): Airport[] {
   return out.sort((a, b) => Number(b.large) - Number(a.large)).slice(0, max);
 }
 
+/**
+ * An airport's short name, as people say it in a route: its name without the generic words
+ * ("Milano Linate Airport" → "Milano Linate", "Zürich Airport" → "Zürich"), else its town.
+ */
+export function shortName(a: Airport): string {
+  const s = a.name
+    .replace(/\b(international|intercontinental|regional|municipal|airport|airfield|aerodrome|air base|intl\.?)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–,]+|[\s\-–,]+$/g, '')
+    .trim();
+  return s || a.city || a.icao;
+}
+
 /** How an airport is named in the panel: "Amsterdam Airport Schiphol (AMS)". */
 export function airportLabel(a: Airport): string {
   return a.iata ? `${a.name} (${a.iata})` : a.name;

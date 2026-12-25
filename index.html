@@ -363,11 +363,15 @@
                 </button>
               </div>
               <p class="area-pin" id="flights-airport" hidden></p>
+              <div class="flight-board" id="flights-board" hidden>
+                <p class="env-summary" id="flights-board-title"></p>
+                <ul class="flight-list" id="flights-board-list"></ul>
+              </div>
               <div class="transit-find" id="flights-near" hidden>
                 <p class="env-summary" id="flights-near-title"></p>
                 <ul class="feed-list" id="flights-airports"></ul>
               </div>
-              <p class="route-note" data-t="flightsNote">Live positions the planes broadcast (ADS-B), picked up by volunteers’ receivers, every 10 seconds; in between, each plane flies on at its own speed. Heights are to scale, the planes larger than life; those higher than half the square’s width aren’t drawn. Tap a plane to see what it is.</p>
+              <p class="route-note" data-t="flightsNote">Live positions the planes broadcast (ADS-B), picked up by volunteers’ receivers, every 10 seconds; in between, each plane flies on at its own speed. Parked planes with their transponder off can’t be seen. Heights are to scale, the planes larger than life; those higher than half the square’s width aren’t drawn. Routes are the ones on record for each call sign, so a flight can differ. Tap a plane, or one in the list, to see what it is.</p>
               <p class="route-note" id="flights-credit"></p>
             </div>
           </div>

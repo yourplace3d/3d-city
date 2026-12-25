@@ -107,7 +107,7 @@ export function overSquare(e: number, n: number, sizeM: number): boolean {
 
 /** How big a plane is drawn (m nose to tail) on a square: larger than life, so it reads, and by its category. */
 export function planeLength(category: string, sizeM: number): number {
-  const base = Math.max(35, Math.min(110, sizeM * 0.024));
+  const base = Math.max(40, Math.min(125, sizeM * 0.028));
   const k: Record<string, number> = { A1: 0.45, A2: 0.65, A3: 1, A4: 1.05, A5: 1.3, A6: 0.8, A7: 0.5, B1: 0.5, B2: 0.6, B4: 0.4, B6: 0.4 };
   return base * (k[category] ?? 0.9);
 }

@@ -105,8 +105,14 @@ shows over whichever layer you pick.
   climb and slides to its next position (`src/data/match/flights.ts`). Heights are to scale, barometric
   ones corrected to the local pressure the low planes report; planes are drawn larger than life
   (`src/data/display/flights.ts`: one instanced mesh, a line down to the ground, fading trails, call signs
-  kept apart on screen). Those higher than half the square's width or just outside are counted. Tap a plane
-  for its call sign, registration, type, height and speed. The airports are OurAirports' large and medium
+  kept apart on screen, parked planes too where there's room; each plane a small two-tone airliner with a
+  plane-shaped shadow). Those higher than half the square's width or just outside are counted. Tap a plane
+  for its call sign, airline, registration, type, route, height and speed. The panel lists every plane
+  tracked, arriving at the square's airport first, then leaving it, each row picking its plane: routes and
+  airline names from Virtual Radar Server's standing data (CC0; `src/data/sources/routes.ts`), the airline's
+  routes file read from GitHub when one of its planes is seen, the names hosted (`public/airports/airlines.json`).
+  Parked planes with their transponder off aren't in any ADS-B feed, so they can't be shown; schedules
+  (times, gates) aren't open data. The airports are OurAirports' large and medium
   ones with scheduled flights, hosted (`public/airports/airports.json`, built by `tools/airports/build.mjs`):
   the panel names the airport in the square, or lists the nearest within 150 km to go to in a 4 km square.
 - **Files of your own** (`src/data/sources/geoFile.ts`, `shapefile.ts`): Shapefiles are read from the
@@ -266,7 +272,8 @@ Design notes:
 - Wind and humidity: [Deutscher Wetterdienst](https://www.dwd.de/) open data, via
   [Bright Sky](https://brightsky.dev/).
 - Flights: [adsb.fi](https://adsb.fi/), from volunteers' ADS-B receivers. Airports:
-  [OurAirports](https://ourairports.com/), public domain. Each is credited in the panel and on images.
+  [OurAirports](https://ourairports.com/), public domain. Routes and airlines:
+  [Virtual Radar Server's standing data](https://github.com/vradarserver/standing-data), CC0. Each is credited in the panel and on images.
 - Photon, Nominatim and Overpass are shared community services with fair-use limits. If the app gets
   very popular, the address search should move to an own or paid geocoder.
 
@@ -293,8 +300,8 @@ shown), the square's corners go to that city's noise map server; with Air on, th
 server (12 km, then 30 km around after "Find sensors further out"), the square's centre rounded to about a
 kilometre goes to Bright Sky for the weather, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
 With Flights on, the square's centre, rounded to about a kilometre, goes every 10 seconds to the relay
-(Supabase) and from there to adsb.fi; the relay keeps nothing but the answer, for 10 seconds. The list of airports is the same file for
-everyone.
+(Supabase) and from there to adsb.fi; the relay keeps nothing but the answer, for 10 seconds. The lists of airports and airlines are the same files
+for everyone; an airline's routes file is read from GitHub when one of its planes is seen, naming the airline, not the place.
 
 ## Known limitations
 

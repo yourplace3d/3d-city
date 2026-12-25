@@ -9,6 +9,9 @@
  *   higher up or just outside are counted, not drawn. Tap a plane for its call sign, type and height.
  * - The airports (OurAirports, hosted: `data/sources/airports.ts`) say which airport is in the
  *   square; where none is, the panel lists the nearest, each to go to in a tap.
+ * - Each plane's airline and route on record (Virtual Radar Server's standing data:
+ *   `data/sources/routes.ts`) are in the card and in a list of all planes tracked, arriving and
+ *   departing first; a row picks its plane. The full data stays in the panel, the model uncrowded.
  */
 
 import { locale, num, t } from '../i18n';
@@ -16,10 +19,11 @@ import type { LngLat } from '../geo/projection';
 import type { CityModel } from '../scene/cityModel';
 import type { Viewer } from '../scene/viewer';
 import { AREA_MAX } from '../state';
-import { AIRPORTS_ATTRIBUTION, airportLabel, airportsNear, loadAirports, type Airport, type AirportNear } from '../data/sources/airports';
+import { AIRPORTS_ATTRIBUTION, airportLabel, airportsNear, loadAirports, shortName, type Airport, type AirportNear } from '../data/sources/airports';
 import { fetchFlights, FLIGHTS_ATTRIBUTION, FlightsProblem } from '../data/sources/flights';
 import { flightAt, overSquare, planeLength, toFlights, type Flight } from '../data/match/flights';
 import { FlightsDisplay, TRAIL_POINTS, type PlaneDraw } from '../data/display/flights';
+import { airlineOf, callsignKey, legAt, loadAirlines, loadRoutes, ROUTES_ATTRIBUTION, type Airline } from '../data/sources/routes';
 import type { Attribution } from '../data/types';
 
 export interface FlightsHost {
@@ -56,6 +60,8 @@ const NEAR_M = 150_000;
 const NEAR_COUNT = 5;
 /** A tap this close to a plane (px) picks it. */
 const TAP_PX = 24;
+/** The list shows this many planes at most. */
+const BOARD_ROWS = 12;
 
 type Status = 'idle' | 'loading' | 'ready' | 'error' | 'busy';
 
@@ -90,6 +96,12 @@ export class FlightsController {
   private last: { model: CityModel; center: LngLat } | null = null;
   private airports: Airport[] | null = null;
   private airportsFailed = false;
+  /** airports by ICAO code, for routes */
+  private byIcao = new Map<string, Airport>();
+  private airlines: Map<string, Airline> | null = null;
+  /** each airline's routes on record, once read */
+  private readonly routes = new Map<string, Map<string, string[]>>();
+  private readonly routesAsked = new Set<string>();
   private readonly tracked = new Map<string, Tracked>();
   /** when the last answer came, and the place it was for */
   private answered: { at: number; center: LngLat } | null = null;
@@ -191,6 +203,7 @@ export class FlightsController {
       loadAirports().then(
         (list) => {
           this.airports = list;
+          this.byIcao = new Map(list.map((a) => [a.icao, a]));
           this.syncPanel();
           this.host.changed();
         },
@@ -199,6 +212,15 @@ export class FlightsController {
           this.airportsFailed = true;
           this.syncPanel();
         },
+      );
+    }
+    if (!this.airlines) {
+      loadAirlines().then(
+        (m) => {
+          this.airlines = m;
+          this.syncPanel();
+        },
+        (err) => console.warn('The airlines could not be loaded', err),
       );
     }
     this.poll();
@@ -237,6 +259,7 @@ export class FlightsController {
         if (this.abort !== ac) return;
         this.abort = null;
         this.merge(toFlights(list, center));
+        this.askRoutes();
         this.answered = { at: Date.now(), center };
         this.status = 'ready';
         this.draw();
@@ -325,7 +348,8 @@ export class FlightsController {
         pitch: speed > 1 ? Math.max(-0.2, Math.min(0.25, Math.atan2(x.f.vup, speed))) : 0,
         length: planeLength(x.f.category, size),
         onGround: x.f.onGround,
-        label: moving || hex === this.picked ? x.f.callsign || x.f.reg : '',
+        // parked planes too, where there's room: the declutter keeps moving ones first
+        label: x.f.callsign || x.f.reg,
         trail: moving ? [...x.trail, [p.e, p.n, h]] : [],
       });
     }
@@ -394,25 +418,90 @@ export class FlightsController {
     return parts.join(' ');
   }
 
+  /** Read the routes of the airlines whose planes are tracked (one file each, once). */
+  private askRoutes(): void {
+    for (const x of this.tracked.values()) {
+      const airline = airlineOf(x.f.callsign);
+      if (!airline || this.routesAsked.has(airline)) continue;
+      this.routesAsked.add(airline);
+      loadRoutes(airline).then(
+        (m) => {
+          this.routes.set(airline, m);
+          this.syncPanel();
+        },
+        (err) => {
+          // asked again with the next answer
+          this.routesAsked.delete(airline);
+          console.warn('The routes could not be loaded', err);
+        },
+      );
+    }
+  }
+
+  /** A plane's route on record (ICAO codes), or null. */
+  private routeOf(f: Flight): string[] | null {
+    const key = callsignKey(f.callsign);
+    return key ? (this.routes.get(key.slice(0, 3))?.get(key) ?? null) : null;
+  }
+
+  /** An airport of a route as people say it: its short name and code ("Milano Linate (LIN)"), or the ICAO code. */
+  private placeOf(icao: string): string {
+    const a = this.byIcao.get(icao);
+    if (!a) return icao;
+    return a.iata ? `${shortName(a)} (${a.iata})` : shortName(a);
+  }
+
+  /** How a plane is moving, in a few words: "450 m up, 280 km/h, descending", "Taxiing at 25 km/h". */
+  private motionOf(x: Tracked, withSpeed: boolean): string {
+    const f = x.f;
+    const model = this.host.model();
+    if (f.onGround) {
+      const v = f.speedKmh ?? 0;
+      const kmh = `${num(Math.round(v))} km/h`;
+      return v > RUNWAY_KMH ? t.flightsRunway(kmh) : v > TAXI_KMH ? t.flightsTaxiing(kmh) : t.flightsParked;
+    }
+    const p = this.where(x, Date.now());
+    const h = p.alt == null || !model ? null : Math.max(0, p.alt - model.elevationAt(p.e, p.n));
+    const trend = f.rateFpm == null || Math.abs(f.rateFpm) < 200 ? t.flightsLevel : f.rateFpm > 0 ? t.flightsClimbing : t.flightsDescending;
+    const height = h == null ? '–' : `${num(Math.round(h / 10) * 10)} m`;
+    return withSpeed ? t.flightsMotion(height, f.speedKmh == null ? '–' : `${num(Math.round(f.speedKmh))} km/h`, trend) : `${height} · ${trend}`;
+  }
+
+  /** "KLM66U · KLM": the call sign and its airline's name. */
+  private nameOf(f: Flight): string {
+    const airline = airlineOf(f.callsign);
+    const name = airline ? this.airlines?.get(airline)?.name : undefined;
+    return [f.callsign || f.reg || f.hex.toUpperCase(), name && name !== f.callsign ? name : ''].filter(Boolean).join(' · ');
+  }
+
   private pickedText(): { title: string; lines: string[] } | null {
     const x = this.tracked.get(this.picked);
     if (!x || !this.shown()) return null;
     const f = x.f;
-    const model = this.host.model();
-    const p = this.where(x, Date.now());
-    const title = [f.callsign, f.reg].filter(Boolean).join(' · ') || f.hex.toUpperCase();
+    const title = [this.nameOf(f), f.reg && f.reg !== f.callsign ? f.reg : ''].filter(Boolean).join(' · ');
     const kind = f.desc ? `${typeName(f.desc)}${f.type ? ` (${f.type})` : ''}` : f.type;
-    let motion: string;
-    if (f.onGround) {
-      const v = f.speedKmh ?? 0;
-      const kmh = `${num(Math.round(v))} km/h`;
-      motion = v > RUNWAY_KMH ? t.flightsRunway(kmh) : v > TAXI_KMH ? t.flightsTaxiing(kmh) : t.flightsParked;
-    } else {
-      const h = p.alt == null || !model ? null : Math.max(0, p.alt - model.elevationAt(p.e, p.n));
-      const trend = f.rateFpm == null || Math.abs(f.rateFpm) < 200 ? t.flightsLevel : f.rateFpm > 0 ? t.flightsClimbing : t.flightsDescending;
-      motion = t.flightsMotion(h == null ? '–' : `${num(Math.round(h / 10) * 10)} m`, f.speedKmh == null ? '–' : `${num(Math.round(f.speedKmh))} km/h`, trend);
-    }
-    return { title, lines: [kind, motion].filter(Boolean) };
+    const route = this.routeOf(f);
+    return { title, lines: [kind, route ? t.flightsRoute(route.map((c) => this.placeOf(c)).join(' → ')) : '', this.motionOf(x, true)].filter(Boolean) };
+  }
+
+  /**
+   * All planes tracked, for the list: arriving at the airport in the square (lowest first), then
+   * leaving it, then the others in the air, then those on the ground (fastest first).
+   */
+  private board(): Array<{ hex: string; name: string; detail: string; rank: number }> {
+    const here = this.airportsHere()?.inside[0]?.airport.icao ?? '';
+    const rows = [...this.tracked].map(([hex, x]) => {
+      const route = this.routeOf(x.f);
+      const leg = route && here ? legAt(route, here) : null;
+      let where = '';
+      if (route && leg === 'arriving') where = t.flightsFrom(this.placeOf(route[route.indexOf(here) - 1]));
+      else if (route && (leg === 'departing' || leg === 'via')) where = t.flightsTo(this.placeOf(route[route.indexOf(here) + 1]));
+      else if (route) where = `${this.placeOf(route[0])} → ${this.placeOf(route[route.length - 1])}`;
+      const alt = this.where(x, Date.now()).alt ?? 0;
+      const rank = x.f.onGround ? 3e6 - (x.f.speedKmh ?? 0) : leg === 'arriving' ? alt : leg ? 1e6 + alt : 2e6 + alt;
+      return { hex, name: this.nameOf(x.f), detail: [where, this.motionOf(x, false)].filter(Boolean).join(' · '), rank };
+    });
+    return rows.sort((a, b) => a.rank - b.rank);
   }
 
   private syncPanel(): void {
@@ -463,7 +552,43 @@ export class FlightsController {
         return li;
       }),
     );
-    $('flights-credit').textContent = this.on ? [credit(FLIGHTS_ATTRIBUTION), credit(AIRPORTS_ATTRIBUTION)].join(' · ') : '';
+    this.renderBoard();
+    $('flights-credit').textContent = this.on ? [credit(FLIGHTS_ATTRIBUTION), credit(AIRPORTS_ATTRIBUTION), credit(ROUTES_ATTRIBUTION)].join(' · ') : '';
+  }
+
+  /** The list of planes: each row picks its plane. */
+  private renderBoard(): void {
+    const rows = this.on && this.shown() && this.status === 'ready' ? this.board() : [];
+    $('flights-board').hidden = !rows.length;
+    if (!rows.length) {
+      $('flights-board-list').replaceChildren();
+      return;
+    }
+    const here = this.airportsHere()?.inside[0]?.airport;
+    $('flights-board-title').textContent = here ? t.flightsBoardAt(airportLabel(here)) : t.flightsBoard;
+    const items = rows.slice(0, BOARD_ROWS).map((r) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'flight-row';
+      b.dataset.hex = r.hex;
+      b.setAttribute('aria-pressed', String(r.hex === this.picked));
+      const strong = document.createElement('strong');
+      strong.textContent = r.name;
+      const small = document.createElement('small');
+      small.textContent = r.detail;
+      b.append(strong, small);
+      b.addEventListener('click', () => this.pick(r.hex === this.picked ? '' : r.hex));
+      li.append(b);
+      return li;
+    });
+    if (rows.length > BOARD_ROWS) {
+      const li = document.createElement('li');
+      li.className = 'flight-more';
+      li.textContent = t.flightsMoreRows(rows.length - BOARD_ROWS);
+      items.push(li);
+    }
+    $('flights-board-list').replaceChildren(...items);
   }
 
   /** A sentence for the model's description, or null when the layer is off. */
@@ -491,6 +616,7 @@ export class FlightsController {
       tracked: this.tracked.size,
       picked: this.picked || null,
       pickedText: this.pickedText(),
+      board: this.on && this.status === 'ready' ? this.board().map(({ rank: _r, ...r }) => r) : [],
       airportsLoaded: !!this.airports,
       inside: ports?.inside.map((a) => a.airport.icao) ?? null,
       near: ports?.near.map((a) => ({ icao: a.airport.icao, km: Math.round(a.distanceM / 100) / 10 })) ?? null,
