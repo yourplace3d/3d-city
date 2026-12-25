@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { flightsUrl, parseFlights, radiusNm, FlightsProblem } from '../src/data/sources/flights';
-import { airportByCode, airportLabel, airportsNear, parseAirports, AirportsProblem } from '../src/data/sources/airports';
+import { airportByCode, airportLabel, airportsNear, fold, parseAirports, searchAirports, AirportsProblem } from '../src/data/sources/airports';
+import { airportPlace, withAirports } from '../src/ui/search';
+import { placeKind } from '../src/geo/geocode';
 import { altitudeM, flightAt, localQnh, overSquare, planeLength, toFlights } from '../src/data/match/flights';
 import { typeName } from '../src/ui/flights';
 
@@ -117,4 +119,32 @@ describe('airports (OurAirports)', () => {
     expect(str.n).toBeLessThan(0);
     expect(airportsNear(list, { lat: 0, lon: -140 }, 150_000, 5)).toEqual([]);
   });
+
+  it('finds an airport by its code, in any case, or by a name with a word for airport in it', () => {
+    const names = (q: string) => searchAirports(list, q).map((a) => a.iata);
+    expect(names('ZRH')).toEqual(['ZRH']);
+    expect(names('Zrh')).toEqual(['ZRH']);
+    expect(names('lszh')).toEqual(['ZRH']);
+    expect(names('Zurich Airport')).toEqual(['ZRH']);
+    expect(names('Flughafen Zürich')).toEqual(['ZRH']);
+    expect(names('aeropuerto de Madrid')[0]).toBe('MAD');
+    expect(names('Frankfurt airport')[0]).toBe('FRA');
+    // a town alone is the place search's: no airport pushed in front
+    expect(names('Zurich')).toEqual([]);
+    expect(names('airport')).toEqual([]);
+    expect(fold('Zürich Flughafen')).toBe('zurich flughafen');
+  });
+
+  it('puts the airport first in the suggestions, unless a place is called what was typed', () => {
+    const zrh = airportPlace(airportByCode(list, 'ZRH')!);
+    expect(zrh).toMatchObject({ label: 'Zürich Airport', detail: 'ZRH · Zurich', kind: 'airport' });
+    const town = { label: 'Zrh', detail: 'Somewhere', center: { lat: 10, lon: 10 }, kind: 'village' as const };
+    const photonAirport = { label: 'Flughafen Zürich', detail: 'Kloten', center: { lat: zrh.center.lat + 0.01, lon: zrh.center.lon }, kind: 'airport' as const };
+    const other = { label: 'Zürichstrasse', detail: 'Bern', center: { lat: 46.9, lon: 7.4 }, kind: 'street' as const };
+    // the place search's own result for the airport isn't shown twice
+    expect(withAirports('ZRH', [zrh], [photonAirport, other])).toEqual([zrh, other]);
+    expect(withAirports('zrh', [zrh], [town, other])).toEqual([town, zrh, other]);
+    expect(placeKind({ osm_key: 'aeroway', osm_value: 'aerodrome' })).toBe('airport');
+  });
 });
+

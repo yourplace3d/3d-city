@@ -124,6 +124,9 @@ shows over whichever layer you pick.
 ## The model under the data
 
 - **Search anything:** an address, a street, a village, a postcode or `lat, lon`, a map link, or your location.
+  An airport by its code (`ZRH`, `zrh`, `LSZH`) or by a name with a word for airport in it ("Flughafen
+  Zürich") comes first, from the app's own list, even when the address search is down; picking an airport
+  (also one the address search finds) opens it in a 4 km square with the Flights layer on.
   Postcode and county results land on their village, not in a field.
 - **Any square from 300 m to 4 km**, in 100 m steps, with terrain you can exaggerate (1×–5×) and contour lines.
   Buildings stand at their mapped height; where none is mapped the app estimates it and says how many.

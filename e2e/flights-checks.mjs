@@ -2,7 +2,8 @@
  * E2E checks for the Flights layer: the relay is answered from a fixture (e2e/fixtures/flights.mjs);
  * the airports are the real hosted list. Schiphol in its square, planes on the ground and landing,
  * those higher up or outside counted, a tap on a plane, the feed asked every 10 s and not when the
- * layer is off, and a place with no airport offering the nearest to go to.
+ * layer is off, a place with no airport offering the nearest to go to, and an airport's code in the
+ * search box opening it with Flights.
  */
 
 import { flightsAnswer } from './fixtures/flights.mjs';
@@ -10,6 +11,7 @@ import { flightsAnswer } from './fixtures/flights.mjs';
 const SCHIPHOL = { lat: 52.3086, lon: 4.7639 };
 const STUTTGART = { lat: 48.7765, lon: 9.1772 };
 const STUTTGART_AIRPORT = { lat: 48.6899, lon: 9.222 };
+const ZURICH_AIRPORT = { lat: 47.4581, lon: 8.5481 };
 
 export async function flightsChecks({ browser, base, routeAll, expect, watchConsole, settle, shot }) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
@@ -95,6 +97,28 @@ export async function flightsChecks({ browser, base, routeAll, expect, watchCons
   f = await flights();
   const state = await page.evaluate(() => window.__yourPlace.state());
   expect(JSON.stringify(f.inside) === '["EDDS"]' && state.size === 4000 && (await page.inputValue('#search-input')) === 'Stuttgart Airport', `“Go there” opens the airport in a 4 km square, Flights still on (${state.size} m, ${f.inside})`);
+
+  // ---- an airport's code in the search box: the airport first, opened whole with Flights on
+  await page.click('#data-layer-group [data-value="steep"]');
+  await page.fill('#search-input', 'Zrh');
+  await page.waitForSelector('#suggestions li[role="option"]', { timeout: 15000 }).catch(() => undefined);
+  const first = await text('#suggestions li[role="option"]');
+  expect(/^Zürich Airport Airport · ZRH · Zurich$/.test(first), `typing “Zrh” suggests Zürich Airport first (${first})`);
+  await page.locator('#suggestions li[role="option"]').first().dispatchEvent('pointerdown');
+  await moved(ZURICH_AIRPORT);
+  await ready();
+  f = await flights();
+  let s = await page.evaluate(() => window.__yourPlace.state());
+  expect(s.data === 'flights' && s.size === 4000 && JSON.stringify(f.inside) === '["LSZH"]', `picking it opens the airport in a 4 km square with Flights on (${s.data}, ${s.size} m, ${f.inside})`);
+  // an ICAO code and Enter straight away, before any suggestion came
+  await page.click('#data-layer-group [data-value="steep"]');
+  await page.fill('#search-input', 'eham');
+  await page.press('#search-input', 'Enter');
+  await moved(SCHIPHOL);
+  await ready();
+  f = await flights();
+  s = await page.evaluate(() => window.__yourPlace.state());
+  expect(s.data === 'flights' && s.size === 4000 && JSON.stringify(f.inside) === '["EHAM"]', `“eham” and Enter opens Schiphol with Flights on (${s.data}, ${f.inside})`);
 
   // ---- the panel on a phone
   await page.setViewportSize({ width: 390, height: 844 });

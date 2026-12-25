@@ -35,6 +35,8 @@ export const es: Messages = {
     area: 'Zona',
     street: 'Calle',
     address: 'Dirección',
+    airport: 'Aeropuerto',
+
     poi: 'Lugar',
   },
   kindInSentence: {
@@ -47,6 +49,8 @@ export const es: Messages = {
     area: 'zona',
     street: 'calle',
     address: 'dirección',
+    airport: 'aeropuerto',
+
     poi: 'lugar',
   },
 

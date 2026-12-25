@@ -39,6 +39,8 @@ export const en = {
     area: 'Area',
     street: 'Street',
     address: 'Address',
+    airport: 'Airport',
+
     poi: 'Place',
   },
   /** a place kind inside a sentence: "Kleinfelde (village)" */
@@ -52,6 +54,8 @@ export const en = {
     area: 'area',
     street: 'street',
     address: 'address',
+    airport: 'airport',
+
     poi: 'place',
   },
 

@@ -35,6 +35,8 @@ export const de: Messages = {
     area: 'Gebiet',
     street: 'Straße',
     address: 'Adresse',
+    airport: 'Flughafen',
+
     poi: 'Ort',
   },
   kindInSentence: {
@@ -47,6 +49,8 @@ export const de: Messages = {
     area: 'Gebiet',
     street: 'Straße',
     address: 'Adresse',
+    airport: 'Flughafen',
+
     poi: 'Ort',
   },
 

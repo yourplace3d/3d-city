@@ -1,10 +1,15 @@
 /**
  * Address search: an ARIA combobox with debounced type-ahead suggestions.
+ *
+ * Airports come from the app's own list (OurAirports) as well: a code ("ZRH", "zrh", "LSZH") or a
+ * search with a word for airport in it ("Flughafen Zürich") puts the airport first, even when the
+ * place search is down. Picking an airport opens it with the Flights layer (src/main.ts).
  */
 
 import { parseCoordinates, parseMapLink, searchOnce, suggest, suggestionFits, offerTyped, type Place } from '../geo/geocode';
 import { t } from '../i18n';
 import type { LngLat } from '../geo/projection';
+import { loadAirports, searchAirports, type Airport } from '../data/sources/airports';
 
 export interface SearchOptions {
   form: HTMLFormElement;
@@ -21,6 +26,25 @@ export interface SearchOptions {
 
 const isLink = (q: string) => /^(https?:\/\/|geo:)/i.test(q.trim());
 
+/** An airport as a search result: its name, and its code and town. */
+export function airportPlace(a: Airport): Place {
+  return { label: a.name, detail: [a.iata || a.icao, a.city].filter(Boolean).join(' · '), center: { lat: a.lat, lon: a.lon }, kind: 'airport' };
+}
+
+/** about 5 km: the place search's own airport result is the same airport as ours */
+const SAME_AIRPORT_DEG = 0.05;
+
+/**
+ * Our airports first, then the place search's results without those airports again. An airport found
+ * by its code goes second when a place is literally called what was typed ("Ulm" the town, not ULM).
+ */
+export function withAirports(q: string, ports: Place[], places: Place[]): Place[] {
+  const rest = places.filter((p) => !(p.kind === 'airport' && ports.some((a) => Math.abs(a.center.lat - p.center.lat) < SAME_AIRPORT_DEG && Math.abs(a.center.lon - p.center.lon) < SAME_AIRPORT_DEG)));
+  const named = rest.findIndex((p) => p.kind !== 'airport' && p.label.trim().toLowerCase() === q.trim().toLowerCase());
+  if (named === 0 && ports.length === 1 && /^[a-z0-9]{3,4}$/i.test(q.trim())) return [rest[0], ...ports, ...rest.slice(1)];
+  return [...ports, ...rest];
+}
+
 export function setupSearch(o: SearchOptions): void {
   let items: Place[] = [];
   /**
@@ -33,6 +57,19 @@ export function setupSearch(o: SearchOptions): void {
   const count = () => items.length + (exact ? 1 : 0);
   let timer = 0;
   let inflight: AbortController | null = null;
+  /** the app's airports, once loaded (asked for when the box is first touched) */
+  let airports: Airport[] | null = null;
+  const loadPorts = (): Promise<Airport[] | null> =>
+    airports
+      ? Promise.resolve(airports)
+      : loadAirports().then(
+          (l) => (airports = l),
+          () => null,
+        );
+  const portsFor = async (q: string): Promise<Place[]> => {
+    const list = await loadPorts();
+    return list ? searchAirports(list, q).map(airportPlace) : [];
+  };
 
   const close = () => {
     o.list.hidden = true;
@@ -142,25 +179,27 @@ export function setupSearch(o: SearchOptions): void {
     }
   };
 
-  const query = (q: string) => {
+  /** Suggestions for what was typed: our airports and the place search's results. */
+  const query = (q: string): Promise<void> => {
     inflight?.abort();
     inflight = new AbortController();
     const signal = inflight.signal;
-    suggest(q, o.bias(), signal)
-      .then((res) => {
-        if (signal.aborted) return;
-        items = res;
-        exact = offerTyped(q, res[0]) ? q : null;
-        active = -1;
-        render(res.length || exact ? undefined : t.noMatches);
-      })
-      .catch((err) => {
-        if (signal.aborted) return;
+    return Promise.allSettled([suggest(q, o.bias(), signal), portsFor(q)]).then(([found, ports]) => {
+      if (signal.aborted) return;
+      const own = ports.status === 'fulfilled' ? ports.value : [];
+      if (found.status === 'rejected' && !own.length) {
         items = [];
         exact = null;
         render(t.suggestionsUnavailable);
-        console.warn(err);
-      });
+        console.warn(found.reason);
+        return;
+      }
+      const res = found.status === 'fulfilled' ? found.value : [];
+      items = withAirports(q, own, res);
+      exact = offerTyped(q, res[0]) ? q : null;
+      active = -1;
+      render(items.length || exact ? undefined : t.noMatches);
+    });
   };
 
   o.input.addEventListener('input', () => {
@@ -192,6 +231,8 @@ export function setupSearch(o: SearchOptions): void {
   });
 
   o.input.addEventListener('blur', () => window.setTimeout(close, 120));
+  // the airports are a small file: ready by the time a code is typed
+  o.input.addEventListener('focus', () => void loadPorts(), { once: true });
 
   o.form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -200,6 +241,11 @@ export function setupSearch(o: SearchOptions): void {
     const q = o.input.value.trim();
     if (!q) return;
     const direct = !!(parseCoordinates(q) || parseMapLink(q));
+    // an airport's code: its suggestions, whether or not they had come yet
+    if (!direct && /^[a-z0-9]{3,4}$/i.test(q) && (await portsFor(q)).length) {
+      await query(q);
+      if (items[0]) return choose(items[0]);
+    }
     // the top suggestion only when it carries the house number that was typed
     if (!direct && items.length && o.list.hidden === false && suggestionFits(q, items[0])) return pick(exact ? 1 : 0);
     await searchTyped(q);

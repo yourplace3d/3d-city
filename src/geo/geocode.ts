@@ -9,7 +9,7 @@
 import { t } from '../i18n';
 import type { LngLat } from './projection';
 
-export type PlaceKind = 'city' | 'town' | 'village' | 'hamlet' | 'suburb' | 'postcode' | 'area' | 'street' | 'address' | 'poi';
+export type PlaceKind = 'city' | 'town' | 'village' | 'hamlet' | 'suburb' | 'postcode' | 'area' | 'street' | 'address' | 'airport' | 'poi';
 
 export interface Place {
   label: string;
@@ -52,6 +52,7 @@ export function placeKind(p: { osm_key?: string; osm_value?: string; type?: stri
   if (p.osm_key === 'boundary' || p.type === 'county' || p.type === 'state' || p.type === 'country') return 'area';
   if (p.housenumber) return 'address';
   if (p.osm_key === 'highway' || p.type === 'street') return 'street';
+  if (p.osm_key === 'aeroway' && (p.osm_value === 'aerodrome' || p.osm_value === 'airport')) return 'airport';
   if (p.type === 'city') return 'city';
   if (p.type === 'district') return 'suburb';
   if (p.type === 'locality') return 'hamlet';

@@ -7,7 +7,7 @@ import { loadHeightGrid } from './geo/terrain';
 import { CityModel } from './scene/cityModel';
 import { BUILDING_COLOURS, HEIGHT_RAMP } from './scene/buildingsMesh';
 import { isWebGL2Available, Viewer } from './scene/viewer';
-import { clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type AirKind, type DataLayerId, type Layers, type TrafficKind, type ViewState } from './state';
+import { AREA_MAX, clampSize, decodeState, encodeState, samePlace, type AreaSize, type BuildingStyle, type AirKind, type DataLayerId, type Layers, type TrafficKind, type ViewState } from './state';
 import { makePoster, posterFileName } from './ui/poster';
 import { setupSearch } from './ui/search';
 import { NoticeView } from './ui/notice';
@@ -240,7 +240,12 @@ setupSearch({
   list: $<HTMLUListElement>('suggestions'),
   locate: $<HTMLButtonElement>('locate-btn'),
   bias: () => state.center,
-  onPick: (p) => openPlace(p),
+  // an airport opens whole, with its planes
+  onPick: (p) => {
+    if (p.kind !== 'airport') return openPlace(p);
+    if (state.data !== 'flights') setDataLayer('flights');
+    return openPlace(p, { size: AREA_MAX });
+  },
   onLocate: locate,
   onError: (m) => status.say(m),
   onNote: (m) => toast(m, 6000),
