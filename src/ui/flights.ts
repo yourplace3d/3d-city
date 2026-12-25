@@ -23,6 +23,7 @@ import { AIRPORTS_ATTRIBUTION, airportLabel, airportsNear, loadAirports, shortNa
 import { fetchFlights, FLIGHTS_ATTRIBUTION, FlightsProblem } from '../data/sources/flights';
 import { flightAt, overSquare, planeLength, toFlights, type Flight } from '../data/match/flights';
 import { FlightsDisplay, TRAIL_POINTS, type PlaneDraw } from '../data/display/flights';
+import { labelSize } from '../data/display/label';
 import { airlineOf, callsignKey, legAt, loadAirlines, loadRoutes, ROUTES_ATTRIBUTION, type Airline } from '../data/sources/routes';
 import type { Attribution } from '../data/types';
 
@@ -379,16 +380,16 @@ export class FlightsController {
     const speed = (hex: string) => this.tracked.get(hex)?.f.speedKmh ?? 0;
     const rank = (p: PlaneDraw) => (p.hex === this.picked ? 4e6 : 0) + (p.onGround ? 0 : 2e6) + (this.labelled.has(p.hex) ? 1e6 : 0) + speed(p.hex);
     list.sort((a, b) => rank(b) - rank(a));
-    // a label is about 2.6 % of the view high (display/label.ts), its width by its letters
-    const h = this.host.viewer.canvas.clientHeight * 0.026;
+    const view = this.host.viewer.canvas.clientHeight;
     const kept: Array<[number, number, number, number]> = [];
     this.labelled.clear();
     for (const p of list) {
       if (!p.label) continue;
       const y = model.groundY(p.e, p.n) + p.h + p.length * 0.31;
       const s = this.host.viewer.screenPoint(p.e, p.n, y);
-      const w = (0.3 * p.label.length + 0.8) * h;
-      const box: [number, number, number, number] = [s.x - w / 2 - 3, s.y - h * 1.3 - 3, s.x + w / 2 + 3, s.y + 3];
+      // the label's real size on screen (display/label.ts), anchored at its tail's tip
+      const { width: w, height: h } = labelSize(p.label, this.host.viewer.camera, view);
+      const box: [number, number, number, number] = [s.x - w / 2 - 3, s.y - h - 3, s.x + w / 2 + 3, s.y + 3];
       if (kept.some((k) => box[0] < k[2] && box[2] > k[0] && box[1] < k[3] && box[3] > k[1])) {
         p.label = '';
         continue;
