@@ -1,8 +1,10 @@
 /**
  * Builds public/airports/airports.json, the airports the Flights layer knows: every large and
- * medium airport with scheduled flights in OurAirports (public domain), about 3,300 worldwide.
+ * medium airport with scheduled flights in OurAirports (public domain), about 3,300 worldwide; and
+ * public/airports/airlines.json, airlines' names by ICAO code from Virtual Radar Server's standing data
+ * (CC0), about 5,900.
  *
- *   node tools/airports/build.mjs [airports.csv]
+ *   node tools/airports/build.mjs [airports.csv] [airlines.csv]
  *
  * Without a file it downloads OurAirports' airports.csv from GitHub (behind a proxy, run Node with
  * NODE_USE_ENV_PROXY=1). Run it now and then: airports open and close slowly.
@@ -61,3 +63,25 @@ const out = {
 };
 writeFileSync(OUT, `${JSON.stringify(out).replace(/\],\[/g, '],\n[')}\n`);
 console.log(`${rows.length} airports → ${OUT.pathname}`);
+
+// ---- airlines: their names by ICAO code, from Virtual Radar Server's standing data (CC0)
+const AIRLINES = 'https://raw.githubusercontent.com/vradarserver/standing-data/main/airlines/schema-01/airlines.csv';
+const AIRLINES_OUT = new URL('../../public/airports/airlines.json', import.meta.url);
+const airlinesText = process.argv[3] ? readFileSync(process.argv[3], 'utf8') : await (await fetch(AIRLINES)).text();
+const aLines = airlinesText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+const aHead = fields(aLines[0]);
+const ac = { name: aHead.indexOf('Name'), icao: aHead.indexOf('ICAO'), iata: aHead.indexOf('IATA') };
+const airlines = [];
+for (const line of aLines.slice(1)) {
+  const f = fields(line);
+  const icao = f[ac.icao]?.trim();
+  const name = f[ac.name]?.trim();
+  if (!icao || !/^[A-Z]{3}$/.test(icao) || !name) continue;
+  airlines.push([icao, name, f[ac.iata]?.trim() ?? '']);
+}
+airlines.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+writeFileSync(
+  AIRLINES_OUT,
+  `${JSON.stringify({ source: 'Virtual Radar Server standing data (github.com/vradarserver/standing-data), CC0 1.0', built: new Date().toISOString().slice(0, 10), columns: ['icao', 'name', 'iata'], rows: airlines }).replace(/\],\[/g, '],\n[')}\n`,
+);
+console.log(`${airlines.length} airlines → ${AIRLINES_OUT.pathname}`);
