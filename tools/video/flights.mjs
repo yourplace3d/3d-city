@@ -108,6 +108,10 @@ const OVERLAY_CSS = `
   #promo .clock { position: absolute; ${wide ? 'right: 36px; bottom: 40px' : 'right: 28px; top: 236px'}; padding: 8px 14px; border-radius: 10px;
     font: 600 22px/1 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #1e1c19; background: rgba(251, 250, 247, 0.9);
     opacity: var(--cap, 0); }
+  #promo .picked { position: absolute; left: 28px; right: 28px; bottom: 34px; padding: 14px 20px; border-radius: 14px; display: ${wide ? 'none' : 'block'};
+    background: rgba(251, 250, 247, 0.94); box-shadow: 0 6px 22px rgba(60, 50, 35, 0.14); opacity: var(--pk, 0);
+    font: 400 24px/1.35 Inter, system-ui, sans-serif; color: #3a352f; }
+  #promo .picked b { display: block; font: 650 27px/1.3 Inter, system-ui, sans-serif; color: #1e1c19; }
   #promo .dip { position: absolute; inset: 0; opacity: var(--dip, 1); background: radial-gradient(120% 90% at 50% 30%, #f4f1ec 0%, #d9d3c8 100%); }
   #promo .end { position: absolute; inset: 0; opacity: var(--end, 0); display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 20px; text-align: center; background: radial-gradient(120% 90% at 50% 30%, #f4f1ec 0%, #d9d3c8 100%); }
@@ -117,12 +121,13 @@ const OVERLAY_CSS = `
   #promo .end .free { font: 500 26px/1.4 Inter, system-ui, sans-serif; color: #5c564d; }
   #promo .end .url { margin-top: 14px; font: 600 ${wide ? 34 : 30}px/1 Inter, system-ui, sans-serif; color: #b13a15; }
   #promo .end .credits { position: absolute; bottom: 44px; left: 90px; right: 90px; font: 400 18px/1.5 Inter, system-ui, sans-serif; color: #7a7368; }
-  ${wide ? '' : '.panel, .sheet, #panel { display: none !important; }'}
+  ${wide ? '' : '.sheet, #search-form { display: none !important; }'}
 `;
 const OVERLAY_HTML = `
   <div id="promo">
     <div class="caption"><div class="card"><div class="kicker">Your Place · Data</div><div class="title"></div><div class="sub"></div></div></div>
     <div class="clock"></div>
+    <div class="picked"><b></b><span></span></div>
     <div class="dip"></div>
     <div class="end">
       ${icon}
@@ -162,6 +167,10 @@ await ctx.route(/\/functions\/v1\/flights\?/, async (route) => {
 
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log(`  page error: ${e.message}`));
+// the page's clock starts when the recording did and runs on its own while the app loads; the
+// replay pauses it and moves it on frame by frame, so the panel's times are the recording's
+const recordedAt = Date.parse(recorded);
+await page.clock.install({ time: new Date(recordedAt) });
 const t0 = Date.now();
 // opened as a person would: the airport's code in the search box (Flights comes on by itself)
 await page.goto(base);
@@ -186,11 +195,10 @@ await page.evaluate(({ html, title, sub }) => {
 await page.evaluate(() => document.fonts.ready);
 await page.waitForTimeout(2000);
 
-// from here on the page runs on a fake clock, moved on frame by frame
-await page.clock.install();
+// from here on the clock is moved on frame by frame
 fakeNow = () => page.evaluate(() => Date.now());
+await page.clock.pauseAt(new Date((await fakeNow()) + 50));
 replayStart = await fakeNow();
-const recordedAt = Date.parse(recorded);
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
 
 const frames = join(out, `frames-flights-${FORMAT}`);
@@ -208,10 +216,10 @@ for (let i = 0; i < total; i++) {
   const s = i / FPS;
   const u = i / (total - 1);
   const t = ease(u);
-  const cam = { azimuth: cam0.azimuth + lerp([-14, 24], t), tilt: lerp([34, 50], t), distance: cam0.distance * lerp([0.96, 0.62], t), targetE: 0, targetN: 0 };
+  const cam = { azimuth: cam0.azimuth + lerp([-14, 24], t), tilt: lerp([34, 50], t), distance: cam0.distance * lerp(wide ? [0.96, 0.62] : [0.84, 0.56], t), targetE: 0, targetN: 0 };
   const dip = PREVIEW ? 0 : Math.max(0, Math.min(1, Math.max(1 - s / (DIP_S * 1.6), (s - (SECONDS - DIP_S)) / DIP_S)));
   const cap = PREVIEW ? 1 : Math.max(0, Math.min(1, Math.min((s - 0.3) / 0.4, (SECONDS - 0.25 - s) / 0.35)));
-  const when = clock.format(recordedAt + (i * frameMs));
+  const when = clock.format(replayStart + i * frameMs);
   // from a fifth of the way in, a plane over the airport that is landing, taking off or on the runway
   // is picked (or, by 60 %, any plane drawn): its card shows its route, and it moves in the accent colour
   const pick = !picked && u >= 0.2 ? (u >= 0.6 ? 'any' : 'moving') : '';
@@ -233,6 +241,12 @@ for (let i = 0; i < total; i++) {
     p.style.setProperty('--dip', dip);
     p.style.setProperty('--cap', cap);
     p.querySelector('.clock').textContent = when;
+    const pt = yp.flights().pickedText;
+    p.style.setProperty('--pk', pt ? Math.min(1, cap) : 0);
+    if (pt) {
+      p.querySelector('.picked b').textContent = pt.title;
+      p.querySelector('.picked span').textContent = pt.lines.join(' · ');
+    }
     p.querySelector('.clock').hidden = !when;
     return did;
   }, { cam, dip, cap, when: AIRPORT.icao.startsWith('EG') ? `${when} London time` : '', pick });
