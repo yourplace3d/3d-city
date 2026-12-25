@@ -2143,6 +2143,25 @@ a.fab {
   font-size: 12px;
 }
 
+/* the takeoff queues: one line per runway end in use */
+.flight-queue {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.flight-queue li {
+  display: grid;
+}
+
+.flight-queue small {
+  color: var(--muted, inherit);
+  font-size: 12.5px;
+}
+
 .flight-more {
   padding: 2px 8px;
   font-size: 12px;

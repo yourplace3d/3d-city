@@ -136,6 +136,22 @@ export async function flightsChecks({ browser, base, routeAll, expect, watchCons
   f = await flights();
   let s = await page.evaluate(() => window.__yourPlace.state());
   expect(s.data === 'flights' && s.size === 4000 && JSON.stringify(f.inside) === '["LSZH"]', `picking it opens the airport in a 4 km square with Flights on (${s.data}, ${s.size} m, ${f.inside})`);
+
+  // ---- the takeoff queue, worked out from the positions: at Zürich's runway 28
+  await page.waitForFunction(() => window.__yourPlace.flights()?.queues?.length > 0, null, { timeout: 30000 }).catch(() => undefined);
+  f = await flights();
+  const q28 = f.queues.find((q) => q.end === '28');
+  expect(
+    f.ends.includes('28') && !!q28 && JSON.stringify(q28.lined) === '["bb0001"]' && JSON.stringify(q28.waiting) === '["bb0002","bb0003"]' && JSON.stringify(q28.finals) === '["bb0004"]' && f.queues.length === 1,
+    `the runway in use and its queue: lined up, then the two waiting, nearest first, and one on final (${JSON.stringify(f.queues)})`,
+  );
+  expect(
+    /Waiting for takeoff \(an estimate\) Runway 28 ① SWR10 lined up · then ② SWR20, ③ EDW30 · 1 landing in between Worked out from where the planes are/.test(await text('#flights-queue')),
+    `the panel shows the queue, numbered (${await text('#flights-queue')})`,
+  );
+  await page.click('#flights-board-list .flight-row[data-hex="bb0003"]');
+  expect(/Number 3 for takeoff from runway 28, in about \d+ min \(an estimate\)/.test(await text('#flights-picked')), `a waiting plane’s card says its place and about when it takes off (${await text('#flights-picked')})`);
+  await page.click('#flights-board-list .flight-row[data-hex="bb0003"]');
   // an ICAO code and Enter straight away, before any suggestion came
   await page.click('#data-layer-group [data-value="steep"]');
   await page.fill('#search-input', 'eham');

@@ -364,6 +364,11 @@
               </div>
               <p class="area-pin" id="flights-airport" hidden></p>
               <p class="elsewhere" id="flights-busier" hidden><span data-t="flightsBusier">Try another airport:</span> <span id="flights-busier-list"></span></p>
+              <div class="flight-board" id="flights-queue" hidden>
+                <p class="env-summary" data-t="flightsQueueTitle">Waiting for takeoff (an estimate)</p>
+                <ul class="flight-queue" id="flights-queue-list"></ul>
+                <p class="route-note" data-t="flightsQueueNote">Worked out from where the planes are: the runway in use, the planes waiting at its start (nearest first), landings on the same runway, and the time between the last takeoffs. Not from the tower.</p>
+              </div>
               <div class="flight-board" id="flights-board" hidden>
                 <p class="env-summary" id="flights-board-title"></p>
                 <ul class="flight-list" id="flights-board-list"></ul>

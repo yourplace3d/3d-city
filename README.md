@@ -114,7 +114,13 @@ shows over whichever layer you pick.
   Parked planes with their transponder off aren't in any ADS-B feed, so they can't be shown; schedules
   (times, gates) aren't open data. Planes are asked for 25 km around the square: the list shows those
   approaching and leaving with how far and which way; where none is seen, the panel says why that can be
-  (near the ground, only where a volunteer's receiver is close by) and offers other airports nearby. The airports are OurAirports' large and medium
+  (near the ground, only where a volunteer's receiver is close by) and offers other airports nearby.
+  The takeoff queue is an estimate from the positions (`src/data/match/queue.ts`, runway ends from
+  OurAirports' runways.csv, hosted as `public/airports/runways.json`): an end is in use for takeoffs when a
+  plane is lined up at it, climbs out along it or took off from it lately (or two wait at it and nothing
+  lands); its queue is the plane lined up, then the slow planes off the runways near its start, nearest
+  first; planes on final for the same end land in between. Time to takeoff from the median gap between the
+  takeoffs seen (110 s until three are seen). Queued planes are numbered on the model. The airports are OurAirports' large and medium
   ones with scheduled flights, hosted (`public/airports/airports.json`, built by `tools/airports/build.mjs`):
   the panel names the airport in the square, or lists the nearest within 150 km to go to in a 4 km square.
 - **Files of your own** (`src/data/sources/geoFile.ts`, `shapefile.ts`): Shapefiles are read from the

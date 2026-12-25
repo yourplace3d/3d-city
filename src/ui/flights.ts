@@ -12,6 +12,9 @@
  * - Each plane's airline and route on record (Virtual Radar Server's standing data:
  *   `data/sources/routes.ts`) are in the card and in a list of all planes tracked, arriving and
  *   departing first; a row picks its plane. The full data stays in the panel, the model uncrowded.
+ * - The takeoff queue at the square's airport, estimated from the positions (`data/match/queue.ts`,
+ *   runways from OurAirports): the plane lined up and those waiting, numbered on the model, each
+ *   with a rough time to takeoff from the gap between the takeoffs seen.
  */
 
 import { locale, num, t } from '../i18n';
@@ -25,6 +28,8 @@ import { flightAt, overSquare, planeLength, toFlights, type Flight } from '../da
 import { FlightsDisplay, TRAIL_POINTS, type PlaneDraw } from '../data/display/flights';
 import { labelSize } from '../data/display/label';
 import { airlineOf, callsignKey, legAt, loadAirlines, loadRoutes, ROUTES_ATTRIBUTION, type Airline } from '../data/sources/routes';
+import { loadRunways, type Runway } from '../data/sources/runways';
+import { etaS, runwayEnds, takeoffGap, takeoffQueues, type EndQueue, type QueuePlane, type RunwayEnd } from '../data/match/queue';
 import type { Attribution } from '../data/types';
 
 export interface FlightsHost {
@@ -74,6 +79,10 @@ const NEAR_COUNT = 5;
 const TAP_PX = 24;
 /** The list shows this many planes at most. */
 const BOARD_ROWS = 12;
+/** Until takeoffs have been seen, one takes off about this often (s). */
+const TAKEOFF_GAP_S = 110;
+/** A takeoff this recent (ms) still says the end is in use. */
+const RECENT_TAKEOFF_MS = 5 * 60_000;
 
 type Status = 'idle' | 'loading' | 'ready' | 'error' | 'busy';
 
@@ -114,6 +123,13 @@ export class FlightsController {
   /** each airline's routes on record, once read */
   private readonly routes = new Map<string, Map<string, string[]>>();
   private readonly routesAsked = new Set<string>();
+  /** the runways (all airports), once read, and the ends of those in the square */
+  private runways: Runway[] | null = null;
+  private ends: { key: string; ends: RunwayEnd[] } | null = null;
+  /** the takeoff queues now, each plane's place in one, and when planes took off from each end */
+  private queues: EndQueue[] = [];
+  private readonly queueOf = new Map<string, { q: EndQueue; position: number; lined: boolean }>();
+  private readonly takeoffs = new Map<string, number[]>();
   private readonly tracked = new Map<string, Tracked>();
   /** when the last answer came, and the place it was for */
   private answered: { at: number; center: LngLat } | null = null;
@@ -216,6 +232,16 @@ export class FlightsController {
         (list) => {
           this.airports = list;
           this.byIcao = new Map(list.map((a) => [a.icao, a]));
+          if (!this.runways) {
+            loadRunways().then(
+              (r) => {
+                this.runways = r;
+                this.queue();
+                this.syncPanel();
+              },
+              (err) => console.warn('The runways could not be loaded', err),
+            );
+          }
           this.syncPanel();
           this.host.changed();
         },
@@ -272,6 +298,7 @@ export class FlightsController {
         this.abort = null;
         this.merge(toFlights(list, center));
         this.askRoutes();
+        this.queue();
         this.answered = { at: Date.now(), center };
         this.status = 'ready';
         this.draw();
@@ -361,7 +388,7 @@ export class FlightsController {
         length: planeLength(x.f.category, size),
         onGround: x.f.onGround,
         // parked planes too, where there's room: the declutter keeps moving ones first
-        label: x.f.callsign || x.f.reg,
+        label: `${this.badge(hex)}${x.f.callsign || x.f.reg}`,
         trail: moving ? [...x.trail, [p.e, p.n, h]] : [],
       });
     }
@@ -488,6 +515,72 @@ export class FlightsController {
     return [f.callsign || f.reg || f.hex.toUpperCase(), name && name !== f.callsign ? name : ''].filter(Boolean).join(' · ');
   }
 
+  /** The runway ends of the airports in the square, in local metres. */
+  private endsHere(): RunwayEnd[] {
+    const center = this.last?.center;
+    const inside = this.airportsHere()?.inside.map((a) => a.airport.icao) ?? [];
+    if (!center || !this.runways || !inside.length) return [];
+    const key = `${center.lat}|${center.lon}|${inside.join(',')}`;
+    if (this.ends?.key !== key) this.ends = { key, ends: runwayEnds(this.runways.filter((r) => inside.includes(r.icao)), center) };
+    return this.ends.ends;
+  }
+
+  /** Work out the takeoff queues again (each answer): takeoffs since the last, then who waits where. */
+  private queue(): void {
+    const model = this.host.model();
+    const ends = this.endsHere();
+    const now = Date.now();
+    // a plane lined up last time and in the air now took off from that end
+    for (const [hex, info] of this.queueOf) {
+      if (!info.lined || !this.tracked.get(hex) || this.tracked.get(hex)!.f.onGround) continue;
+      const list = this.takeoffs.get(info.q.end.ident) ?? [];
+      list.push(now);
+      this.takeoffs.set(info.q.end.ident, list.slice(-8));
+    }
+    this.queueOf.clear();
+    if (!ends.length || !model) {
+      this.queues = [];
+      return;
+    }
+    const here = this.airportsHere()?.inside[0]?.airport.icao ?? '';
+    const size = model.sizeM;
+    const planes: QueuePlane[] = [...this.tracked].map(([hex, x]) => {
+      const p = this.where(x, now);
+      const route = this.routeOf(x.f);
+      const ground = model.elevationAt(Math.max(-size / 2, Math.min(size / 2, p.e)), Math.max(-size / 2, Math.min(size / 2, p.n)));
+      return { hex, e: p.e, n: p.n, agl: p.alt == null ? 0 : Math.max(0, p.alt - ground), onGround: x.f.onGround, speedKmh: x.f.speedKmh ?? 0, heading: x.f.heading, rateFpm: x.f.rateFpm ?? 0, arriving: !!route && !!here && legAt(route, here) === 'arriving' };
+    });
+    const recent = new Set([...this.takeoffs].filter(([, times]) => now - times[times.length - 1] < RECENT_TAKEOFF_MS).map(([ident]) => ident));
+    this.queues = takeoffQueues(ends, planes, recent);
+    for (const q of this.queues) {
+      q.lined.forEach((hex, i) => this.queueOf.set(hex, { q, position: i + 1, lined: true }));
+      q.waiting.forEach((hex, i) => this.queueOf.set(hex, { q, position: q.lined.length + i + 1, lined: false }));
+    }
+  }
+
+  /** The gap between takeoffs from an end (s): measured, or typical. */
+  private gapOf(ident: string): { s: number; measured: boolean } {
+    const g = takeoffGap(this.takeoffs.get(ident) ?? []);
+    return g == null ? { s: TAKEOFF_GAP_S, measured: false } : { s: g, measured: true };
+  }
+
+  /** A plane's place in a takeoff queue in words, or ''. */
+  private queueText(hex: string, short: boolean): string {
+    const info = this.queueOf.get(hex);
+    if (!info) return '';
+    const rwy = info.q.end.ident;
+    if (info.lined && info.position === 1) return short ? t.flightsQueueShort(1, rwy) : t.flightsQueueLined(rwy);
+    const min = num(Math.max(1, Math.round(etaS(info.position, this.gapOf(rwy).s, info.q.finals) / 60)));
+    return short ? `${t.flightsQueueShort(info.position, rwy)} · ~${min} min` : t.flightsQueuePos(info.position, rwy, min);
+  }
+
+  /** A queued plane's number on the model: ① ② … (the first is lined up). */
+  private badge(hex: string): string {
+    const pos = this.queueOf.get(hex)?.position;
+    if (!pos) return '';
+    return pos <= 20 ? `${String.fromCodePoint(0x2460 + pos - 1)} ` : `${pos}. `;
+  }
+
   private pickedText(): { title: string; lines: string[] } | null {
     const x = this.tracked.get(this.picked);
     if (!x || !this.shown()) return null;
@@ -495,7 +588,7 @@ export class FlightsController {
     const title = [this.nameOf(f), f.reg && f.reg !== f.callsign ? f.reg : ''].filter(Boolean).join(' · ');
     const kind = f.desc ? `${typeName(f.desc)}${f.type ? ` (${f.type})` : ''}` : f.type;
     const route = this.routeOf(f);
-    return { title, lines: [kind, route ? t.flightsRoute(route.map((c) => this.placeOf(c)).join(' → ')) : '', this.motionOf(x, true)].filter(Boolean) };
+    return { title, lines: [kind, route ? t.flightsRoute(route.map((c) => this.placeOf(c)).join(' → ')) : '', this.motionOf(x, true), this.queueText(this.picked, false)].filter(Boolean) };
   }
 
   /**
@@ -522,7 +615,8 @@ export class FlightsController {
       const alt = p.alt ?? 0;
       const rank = x.f.onGround ? 3e6 - (x.f.speedKmh ?? 0) : leg === 'arriving' ? alt : leg ? 1e6 + alt : 2e6 + alt;
       const listed = over || !!leg || x.f.onGround || agl < LIST_BELOW_M;
-      return { hex, name: this.nameOf(x.f), detail: [where, away, this.motionOf(x, false)].filter(Boolean).join(' · '), rank, listed, d: Math.hypot(p.e, p.n) };
+      const queued = this.queueText(hex, true);
+      return { hex, name: this.nameOf(x.f), detail: [where, away, queued || this.motionOf(x, false)].filter(Boolean).join(' · '), rank, listed, d: Math.hypot(p.e, p.n) };
     });
     let rows = all.filter((r) => r.listed);
     // a quiet place: the nearest planes, whatever they do
@@ -601,7 +695,37 @@ export class FlightsController {
       }),
     );
     this.renderBoard();
+    this.renderQueues();
     $('flights-credit').textContent = this.on ? [credit(FLIGHTS_ATTRIBUTION), credit(AIRPORTS_ATTRIBUTION), credit(ROUTES_ATTRIBUTION)].join(' · ') : '';
+  }
+
+  /** The takeoff queues: per runway end in use, who is lined up, who waits, and landings in between. */
+  private renderQueues(): void {
+    const qs = this.on && this.shown() && this.status === 'ready' ? this.queues : [];
+    $('flights-queue').hidden = !qs.length;
+    $('flights-queue-list').replaceChildren(
+      ...qs.map((q) => {
+        const li = document.createElement('li');
+        const strong = document.createElement('strong');
+        strong.textContent = t.flightsRunwayName(q.end.ident);
+        const small = document.createElement('small');
+        const name = (hex: string) => {
+          const x = this.tracked.get(hex);
+          return `${this.badge(hex)}${x ? x.f.callsign || x.f.reg || hex.toUpperCase() : hex.toUpperCase()}`;
+        };
+        const gap = this.gapOf(q.end.ident);
+        small.textContent = [
+          q.lined.length ? t.flightsLinedUp(q.lined.map(name).join(', ')) : '',
+          q.waiting.length ? t.flightsThen(q.waiting.map(name).join(', ')) : '',
+          q.finals.length ? t.flightsLandingBetween(q.finals.length) : '',
+          gap.measured ? t.flightsEvery(num(Math.round(gap.s / 6) / 10, 1)) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        li.append(strong, small);
+        return li;
+      }),
+    );
   }
 
   /** The list of planes: each row picks its plane. */
@@ -665,6 +789,8 @@ export class FlightsController {
       picked: this.picked || null,
       pickedText: this.pickedText(),
       board: this.on && this.status === 'ready' ? this.board().map(({ rank: _r, ...r }) => r) : [],
+      ends: this.endsHere().map((e) => e.ident),
+      queues: this.queues.map((q) => ({ end: q.end.ident, lined: q.lined, waiting: q.waiting, finals: q.finals.map((f) => f.hex), gap: this.gapOf(q.end.ident) })),
       busier: this.busier().map((a) => a.airport.icao),
       airportsLoaded: !!this.airports,
       inside: ports?.inside.map((a) => a.airport.icao) ?? null,
