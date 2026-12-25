@@ -55,7 +55,7 @@ export async function dataAppChecks({ browser, base, routeAll, expect, watchCons
   let s = await steep();
   expect(s.on && s.shown && s.pieces > 20 && s.lengths[2] + s.lengths[3] + s.lengths[4] > 0, `steepness colours the roads and paths (${s.pieces} pieces; m per class ${s.lengths.join(', ')})`);
   expect((await page.isVisible('#steep-legend')) && (await page.locator('#steep-scale li').count()) === 4 && (await page.isHidden('#traffic-control')), 'a legend shows the four classes');
-  expect((await page.isVisible('#route-load-btn')) && (await page.locator('#data-layer-group [role="radio"]').count()) === 8, 'your route has its own place under the layer switch, not one of the layers');
+  expect((await page.isVisible('#route-load-btn')) && (await page.locator('#data-layer-group [role="radio"]').count()) === 9, 'your route has its own place under the layer switch, not one of the layers');
   expect(/dl=steep/.test(await page.evaluate(() => location.hash)) && /^Stuttgart · Your Place Data$/.test(await page.title()), 'the link and the tab name the layer and the place');
   expect(/steeper than 6%: [\d.]+ km/.test(await page.textContent('#describe')), 'the description says how much is steep');
   await settle(page, 1500);

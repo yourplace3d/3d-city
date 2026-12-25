@@ -18,6 +18,7 @@ import { dataAppChecks } from './data-checks.mjs';
 import { transitChecks } from './transit-checks.mjs';
 import { areaChecks } from './area-checks.mjs';
 import { environmentChecks } from './environment-checks.mjs';
+import { flightsChecks } from './flights-checks.mjs';
 import { trafficAnswer } from './fixtures/traffic.mjs';
 
 const require = createRequire(import.meta.url);
@@ -722,6 +723,7 @@ try {
   await transitChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
   await areaChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
   await environmentChecks({ browser, base, routeAll, expect, watchConsole, waitStage, settle, shot });
+  await flightsChecks({ browser, base, routeAll, expect, watchConsole, settle, shot });
 
   // ---------------- dark mode, reduced motion
   const dark = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });

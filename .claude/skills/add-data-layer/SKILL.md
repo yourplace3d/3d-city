@@ -93,6 +93,9 @@ Write down, before any code:
 - **Coverage** (one city, one country, the world) and **update rhythm** (live, daily, yearly).
 - **CORS:** can a browser on `yourplace3d.github.io` read it directly? The app has no server. If not, the data has to be
   prepared ahead of time and hosted as a static file (a separate public data repo with a scheduled job; ask first).
+  For a live feed that can't be prepared ahead (planes move), a small relay that adds the CORS header and
+  keeps answers a few seconds is the way: Flights uses a Supabase Edge Function, `docs/supabase/flights.ts`.
+  Deploying one changes what runs live: ask first.
 - **Cost:** ask before anything that needs an account, a key or money.
 
 The sandbox blocks many hosts. If a source is blocked, say so and test with a fixture; the user can check real data

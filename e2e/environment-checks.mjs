@@ -52,7 +52,7 @@ export async function environmentChecks({ browser, base, routeAll, expect, watch
   await page.goto(`${base}#lat=${STUTTGART.lat}&lon=${STUTTGART.lon}&km=2&ex=1.5&dl=steep`);
   await waitStage(page, ['ready', 'error']);
   expect(!asked.noise.length && !asked.sensors.length && !asked.streets.length, 'no noise map or air reading is asked for while those layers are off');
-  expect((await page.locator('#data-layer-group [role="radio"]').count()) === 8 && (await page.isHidden('#noise-control')) && (await page.isHidden('#air-control')), 'Noise and Air are two more layers, their panels hidden until picked');
+  expect((await page.locator('#data-layer-group [role="radio"]').count()) === 9 && (await page.isHidden('#noise-control')) && (await page.isHidden('#air-control')), 'Noise and Air are layers too, their panels hidden until picked');
   await page.click('#data-layer-group [data-value="noise"]');
   await settled('noise');
   let n = await noise();

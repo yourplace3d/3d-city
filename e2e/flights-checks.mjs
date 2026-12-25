@@ -1,0 +1,108 @@
+/**
+ * E2E checks for the Flights layer: the relay is answered from a fixture (e2e/fixtures/flights.mjs);
+ * the airports are the real hosted list. Schiphol in its square, planes on the ground and landing,
+ * those higher up or outside counted, a tap on a plane, the feed asked every 10 s and not when the
+ * layer is off, and a place with no airport offering the nearest to go to.
+ */
+
+import { flightsAnswer } from './fixtures/flights.mjs';
+
+const SCHIPHOL = { lat: 52.3086, lon: 4.7639 };
+const STUTTGART = { lat: 48.7765, lon: 9.1772 };
+const STUTTGART_AIRPORT = { lat: 48.6899, lon: 9.222 };
+
+export async function flightsChecks({ browser, base, routeAll, expect, watchConsole, settle, shot }) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
+  await routeAll(ctx);
+  const asked = [];
+  await ctx.route(/\/functions\/v1\/flights\?/, (route) => {
+    const url = route.request().url();
+    asked.push(url);
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(flightsAnswer(url)) });
+  });
+  const page = await ctx.newPage();
+  watchConsole(page, 'flights');
+  const flights = () => page.evaluate(() => window.__yourPlace.flights());
+  const text = async (sel) => ((await page.innerText(sel).catch(() => '')) ?? '').replace(/\s+/g, ' ').trim();
+  const ready = () =>
+    page.waitForFunction(() => window.__yourPlace?.stage === 'ready' && window.__yourPlace.flights()?.status === 'ready' && window.__yourPlace.flights()?.airportsLoaded, null, { timeout: 180000 }).catch(() => undefined);
+  const moved = (p) => page.waitForFunction((t) => { const c = window.__yourPlace.state().center; return c && Math.abs(c.lat - t.lat) < 0.01 && Math.abs(c.lon - t.lon) < 0.01; }, p, { timeout: 30000 }).catch(() => undefined);
+
+  // ---- off until picked
+  await page.goto(`${base}#lat=${SCHIPHOL.lat}&lon=${SCHIPHOL.lon}&km=4&ex=1.5&dl=steep`);
+  await page.waitForFunction(() => window.__yourPlace?.stage === 'ready', null, { timeout: 180000 }).catch(() => undefined);
+  expect(!asked.length && (await page.isHidden('#flights-control')), 'no flight is asked for while the layer is off');
+
+  // ---- Schiphol
+  await page.click('#data-layer-group [data-value="flights"]');
+  await ready();
+  await settle(page, 600);
+  let f = await flights();
+  expect(asked.length === 1 && /flights\?lat=52\.31&lon=4\.76&dist=4$/.test(asked[0]), `the relay is asked once for the square and 3 km around, its place rounded (${asked[0]?.split('/v1/')[1]})`);
+  expect(f.shown && JSON.stringify(f.inside) === '["EHAM"]' && /^In the square: Amsterdam Airport Schiphol \(AMS\)\.$/.test(await text('#flights-airport')), `the airport in the square is named (${await text('#flights-airport')})`);
+  expect(f.counts.air === 2 && f.counts.ground === 2 && f.counts.more === 2 && f.tracked === 6 && f.drawn === 4, `planes on the ground and landing are drawn; the one far above and the one outside are counted; the apron car is left out (${JSON.stringify(f.counts)}, ${f.tracked} tracked)`);
+  expect(
+    /^Over the square right now: 2 planes in the air and 2 planes on the ground\. 2 more, higher up or nearby, aren’t drawn\. Updated at \d\d:\d\d:\d\d\.$/.test(await text('#flights-summary')),
+    `the panel counts them (${await text('#flights-summary')})`,
+  );
+  const landing = f.planes.find((p) => p.hex === 'aa0003');
+  const taxiing = f.planes.find((p) => p.hex === 'aa0001');
+  expect(!!landing && !!taxiing && landing.y - taxiing.y > 250 && landing.y - taxiing.y < 450, `heights are to scale: the landing plane about 355 m over the ground (${landing && taxiing ? landing.y - taxiing.y : '–'} m)`);
+  expect(/Flights: adsb\.fi, from volunteers’ ADS-B receivers · Airports: OurAirports \(public domain\)/.test(await text('#flights-credit')) && /planes? in the air/.test(await page.textContent('#describe')), 'the feed and the airports are credited, and the description counts the planes');
+  await shot(page, 'f1-flights-schiphol');
+
+  // ---- planes fly on between answers
+  const z0 = landing.z;
+  await page.waitForTimeout(1500);
+  f = await flights();
+  const later = f.planes.find((p) => p.hex === 'aa0003');
+  expect(!!later && later.z > z0 + 50, `between answers the landing plane flies on south at its speed (${z0} → ${later?.z})`);
+
+  // ---- a tap on a plane
+  const pt = await page.evaluate((p) => window.__yourPlace.screenOf(p.x, p.y, p.z), later);
+  await page.mouse.click(pt.x, pt.y);
+  await page.waitForTimeout(400);
+  f = await flights();
+  expect(
+    f.picked === 'aa0003' && (await text('#flights-picked')).startsWith('TRA5 · PH-TRA Boeing 737-800 (B738) · ') && /\d+ m up, 259 km\/h, descending/.test(await text('#flights-picked')),
+    `a tap on a plane says what it is, how high and how fast (${await text('#flights-picked')})`,
+  );
+  await page.click('#flights-unpick');
+  expect((await flights()).picked === null && (await page.isHidden('#flights-picked')), 'and the card closes');
+  expect(!f.planes.some((p) => p.hex === 'aa0006'), 'a car on the apron is no plane');
+
+  // ---- asked again every 10 s, and not while the layer is off
+  const before = asked.length;
+  await page.waitForTimeout(11000);
+  expect(asked.length === before + 1, `the feed is asked again after 10 seconds (${asked.length - before})`);
+  await page.click('#data-layer-group [data-value="steep"]');
+  const off = asked.length;
+  await page.waitForTimeout(11000);
+  expect(asked.length === off && (await page.isHidden('#flights-control')), 'and not while the layer is off');
+
+  // ---- no airport here: the nearest, to go to
+  await page.evaluate((c) => (location.hash = `lat=${c.lat}&lon=${c.lon}&km=2&ex=1.5&dl=flights`), STUTTGART);
+  await moved(STUTTGART);
+  await ready();
+  f = await flights();
+  expect(
+    f.inside?.length === 0 && f.near?.[0]?.icao === 'EDDS' && /^No airport with scheduled flights in this square\. The nearest:/.test(await text('#flights-near')) && /Stuttgart Airport \(STR\) 10 km south · Stuttgart Go there/.test(await text('#flights-near')),
+    `a square with no airport lists the nearest, with distance and direction (${await text('#flights-near')})`,
+  );
+  await page.click('#flights-airports button[data-airport="EDDS"]');
+  await moved(STUTTGART_AIRPORT);
+  await ready();
+  f = await flights();
+  const state = await page.evaluate(() => window.__yourPlace.state());
+  expect(JSON.stringify(f.inside) === '["EDDS"]' && state.size === 4000 && (await page.inputValue('#search-input')) === 'Stuttgart Airport', `“Go there” opens the airport in a 4 km square, Flights still on (${state.size} m, ${f.inside})`);
+
+  // ---- the panel on a phone
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page, 600);
+  const fits = await page.evaluate(() => {
+    const p = document.getElementById('flights-control');
+    return p.scrollWidth <= p.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1;
+  });
+  expect(fits, 'the Flights panel fits a phone’s width');
+  await ctx.close();
+}
