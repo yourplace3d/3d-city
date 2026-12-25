@@ -38,7 +38,9 @@ export interface SensorPoint {
 export const HUMID = 85;
 
 /**
- * The sensors inside the square, and the nearest one outside it (for "none here, the nearest is…").
+ * The sensors inside the square, those around it (in the box asked for, nearest first) and the
+ * nearest of those (for "none here, the nearest is…"). Around ones keep their place outside the
+ * square: they are drawn at its edge, and the clouds between the sensors reach in from them.
  * A file's measuring points come as sensors too, their reading in `pm25` whatever it is, with its breaks.
  */
 export function sensorsInSquare(
@@ -46,23 +48,71 @@ export function sensorsInSquare(
   center: LngLat,
   sizeM: number,
   breaks: readonly number[] = PM25_BREAKS,
-): { inside: SensorPoint[]; nearest: { distanceM: number; value: number } | null } {
+): { inside: SensorPoint[]; around: SensorPoint[]; nearest: { distanceM: number; value: number } | null } {
   const p = makeProjector(center);
   const h = sizeM / 2;
   const inside: SensorPoint[] = [];
-  let nearest: { distanceM: number; value: number } | null = null;
+  const around: SensorPoint[] = [];
   for (const s of sensors) {
     const at = p.toLocal(s.lon, s.lat);
-    if (Math.abs(at[0]) <= h && Math.abs(at[1]) <= h) {
-      inside.push({ id: s.id, at, value: s.pm25, cls: airClass(s.pm25, breaks), humid: s.humidity != null && s.humidity >= HUMID });
-    } else {
-      const d = Math.hypot(at[0], at[1]);
-      if (!nearest || d < nearest.distanceM) nearest = { distanceM: d, value: s.pm25 };
-    }
+    const point = { id: s.id, at, value: s.pm25, cls: airClass(s.pm25, breaks), humid: s.humidity != null && s.humidity >= HUMID };
+    if (Math.abs(at[0]) <= h && Math.abs(at[1]) <= h) inside.push(point);
+    else around.push(point);
   }
   // quietest first: the dirtiest are drawn last, on top
   inside.sort((a, b) => a.value - b.value);
-  return { inside, nearest };
+  const far = (s: SensorPoint) => Math.hypot(s.at[0], s.at[1]);
+  around.sort((a, b) => far(a) - far(b));
+  const nearest = around.length ? { distanceM: far(around[0]), value: around[0].value } : null;
+  return { inside, around, nearest };
+}
+
+/** Where a point outside the square meets its edge: the nearest point of the square to it. */
+export function edgeOf(at: Pt, sizeM: number): Pt {
+  const h = sizeM / 2;
+  return [Math.max(-h, Math.min(h, at[0])), Math.max(-h, Math.min(h, at[1]))];
+}
+
+/** Of eight directions from the centre, which one a point lies in: 0 north, 1 north-east … 7 north-west. */
+export function compass(e: number, n: number): number {
+  const deg = (Math.atan2(e, n) * 180) / Math.PI;
+  return Math.round(((deg + 360) % 360) / 45) % 8;
+}
+
+/**
+ * How far an estimate between sensors reaches (m): fully up to `near` from the closest one, fading
+ * out by `far`. Fine dust is much the same across a town (most of it comes from far away), so its
+ * readings reach a few kilometres; NO₂ changes from one street to the next, so a tube's reach is short.
+ */
+export const REACH: Record<'pm25' | 'no2', { near: number; far: number }> = {
+  pm25: { near: 2000, far: 4500 },
+  no2: { near: 300, far: 900 },
+};
+/** Below this distance (m) a sensor's weight stops growing, so one sensor isn't a spike. */
+const SMOOTH_M = 150;
+
+/**
+ * The readings spread between the sensors: at a point, the mean of all of them weighted by
+ * 1 / distance² (inverse distance weighting), and how sure that is (1 near a sensor, 0 out of reach).
+ */
+export function airField(points: SensorPoint[], reach: { near: number; far: number }): (e: number, n: number) => { value: number; sure: number } {
+  return (e, n) => {
+    let sum = 0;
+    let weights = 0;
+    let closest = Infinity;
+    for (const s of points) {
+      const d2 = (s.at[0] - e) ** 2 + (s.at[1] - n) ** 2;
+      closest = Math.min(closest, d2);
+      const w = 1 / (d2 + SMOOTH_M * SMOOTH_M);
+      sum += w * s.value;
+      weights += w;
+    }
+    if (!weights) return { value: 0, sure: 0 };
+    const d = Math.sqrt(closest);
+    const k = Math.max(0, Math.min(1, (d - reach.near) / (reach.far - reach.near)));
+    // smooth at both ends
+    return { value: sum / weights, sure: 1 - k * k * (3 - 2 * k) };
+  };
 }
 
 export interface StreetPiece {

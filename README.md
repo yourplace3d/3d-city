@@ -79,8 +79,17 @@ shows over whichever layer you pick.
   are back.
 - **Air:** fine dust (PM2.5) now, anywhere people run sensors: the low-cost sensors of
   [Sensor.Community](https://sensor.community/) on balconies and in gardens, their last 5 minutes, as
-  discs coloured against the WHO's guideline, with the median of the square (sensors up to 3 km around it
-  when there are none inside). They aren't official stations: in fog they read too high, so readings at
+  discs coloured against the WHO's guideline, with the median of the square. Clouds drift over it
+  (`src/data/display/airClouds.ts`): the readings of the sensors in and up to 3 km around the square,
+  spread by inverse distance weighting, thicker and darker where the air is dirtier, fading 2–4.5 km from
+  the nearest sensor; drawn as one instanced mesh whose drift runs in the shader. They drift with the wind,
+  ten times as fast (`src/data/sources/weather.ts`): the German weather service's (DWD) open data through
+  [Bright Sky](https://brightsky.dev/), which reads DWD's server and answers browsers (DWD's own server
+  sends no CORS header). In Germany what a station measured in the last half hour, elsewhere DWD's MOSMIX
+  forecast for the hour (about 5,400 places worldwide). The panel names the station, the wind and the
+  humidity, and warns when it's humid enough for the sensors to read too high, or when rain washes dust out. A square with fewer than
+  three sensors shows the nearest outside at its edge; "Find sensors further out" lists the nearest up to
+  30 km away and opens one. They aren't official stations: in fog they read too high, so readings at
   85 % humidity or more get a dashed rim. In Berlin also **NO₂ per street**: the city's model of the
   yearly mean along its main streets (2020, with a forecast for 2025), coloured against the EU limit of
   40 µg/m³, with the street at the pin. Either view takes a file of the user's own instead
@@ -237,7 +246,9 @@ Design notes:
   Berlin, [Umweltatlas](https://www.berlin.de/umweltatlas/) (strategic noise maps 2022; traffic air
   pollution 2020/2025), [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0).
 - Fine dust: [Sensor.Community](https://sensor.community/),
-  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each is credited in the panel and on images.
+  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+- Wind and humidity: [Deutscher Wetterdienst](https://www.dwd.de/) open data, via
+  [Bright Sky](https://brightsky.dev/). Each is credited in the panel and on images.
 - Photon, Nominatim and Overpass are shared community services with fair-use limits. If the app gets
   very popular, the address search should move to an own or paid geocoder.
 
@@ -261,7 +272,8 @@ corners, as the traffic layer does; the other sources are links you open yoursel
 is read from the JRC's file on Amazon S3, only the parts for the square shown, so that server learns
 which part of the world is looked at. With Noise on in Hamburg or Berlin (and no noise map of your own
 shown), the square's corners go to that city's noise map server; with Air on, the square's corners (and 3 km around) go to Sensor.Community's
-server, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
+server (12 km, then 30 km around after "Find sensors further out"), the square's centre rounded to about a
+kilometre goes to Bright Sky for the weather, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
 
 ## Known limitations
 
@@ -318,7 +330,7 @@ never leaves the browser. People (`e2e/fixtures/people.mjs`, a made-up tiled Geo
 the estimate read range by range, CBS's squares in pieces, the census example. Noise and Air
 (`e2e/fixtures/environment.mjs`: a made-up noise map PNG, sensors and street sections): a place without a
 noise map and the cities offered, Hamburg's map with its shares and the pin, the sensors with their median
-and a humid one, a place with no sensor inside, NO₂ outside Berlin and in Berlin, and a phone; files of
+and a humid one, the clouds and their switch, a place with no sensor inside (the nearest at its edge, looking further out and going there), NO₂ outside Berlin and in Berlin, and a phone; files of
 one's own (`e2e/fixtures/owndata.mjs`: a noise map as a Shapefile ZIP with Lden and Lnight, an archive's
 fine dust as CSV, NO₂ per street as GeoJSON) where nothing is known, a file for elsewhere and going there,
 and the user's map shown over a city's without asking its server. It fails on any console error.

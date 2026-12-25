@@ -159,3 +159,31 @@ export function streetAirAnswer(url) {
   }
   return { type: 'FeatureCollection', features, totalFeatures: features.length };
 }
+
+/**
+ * Bright Sky's weather (DWD's data) for a place: in Hamburg a station measured fog and a west
+ * wind; in Stuttgart the station has no wind gauge, so the forecast for the hour (a north wind and
+ * rain) stands in.
+ */
+export function weatherAnswer(url) {
+  const lat = Number(/lat=([-\d.]+)/.exec(url)?.[1]);
+  const hamburg = lat > 53;
+  if (url.includes('current_weather')) {
+    return {
+      status: 200,
+      body: {
+        weather: { source_id: 1, timestamp: new Date(Math.floor(Date.now() / 1800000) * 1800000).toISOString(), condition: 'fog', relative_humidity: 92, wind_direction_10: hamburg ? 270 : null, wind_speed_10: hamburg ? 18 : null, temperature: 3, dew_point: 1.9 },
+        sources: [{ id: 1, observation_type: 'synop', station_name: 'Hamburg-Fuhlsbuettel', distance: 9100 }],
+      },
+    };
+  }
+  const hour = Math.floor(Date.now() / 3600000) * 3600000;
+  const at = (ms) => new Date(ms).toISOString();
+  return {
+    status: 200,
+    body: {
+      weather: [hour, hour + 3600000].map((ms) => ({ source_id: 2, timestamp: at(ms), condition: 'rain', relative_humidity: null, wind_direction: 0, wind_speed: 11, temperature: 6, dew_point: 3 })),
+      sources: [{ id: 2, observation_type: 'forecast', station_name: 'STUTTGART/ECHTERDINGEN', distance: 11000 }],
+    },
+  };
+}
