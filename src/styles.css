@@ -2076,9 +2076,33 @@ a.fab {
 }
 
 .noise-control:not([hidden]),
-.air-control:not([hidden]) {
+.air-control:not([hidden]),
+.flights-control:not([hidden]) {
   display: block;
   margin-top: 10px;
+}
+
+/* ------------------------------------------------------------------ flights */
+
+.swatch-flights {
+  background: linear-gradient(90deg, #6b78ad 0 50%, #2c3557 50%);
+}
+
+/* the plane picked on the model: what it is, how high and fast */
+.flight-card:not([hidden]) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+.flight-card p {
+  margin: 0;
 }
 
 /* a layer's data in another city, offered as such: "Try it elsewhere: Hamburg, Berlin" */

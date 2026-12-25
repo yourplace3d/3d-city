@@ -139,6 +139,10 @@
               <h2 id="card-air-title"><i class="swatch swatch-air" aria-hidden="true"></i><span data-t="dataLayers.air">Air</span></h2>
               <p data-t="cardAir">Fine dust right now from citizens’ sensors, wherever they stand, and nitrogen dioxide street by street in Berlin.</p>
             </section>
+            <section class="layer-card" aria-labelledby="card-flights-title">
+              <h2 id="card-flights-title"><i class="swatch swatch-flights" aria-hidden="true"></i><span data-t="dataLayers.flights">Flights</span></h2>
+              <p data-t="cardFlights">Planes landing, taking off and taxiing at any airport, live and at their real height. Search an airport, or a place near one.</p>
+            </section>
           </div>
           <section class="layer-card route-card" aria-labelledby="card-route-title">
             <h2 id="card-route-title"><i class="swatch swatch-route" aria-hidden="true"></i><span data-t="dataLayers.route">Your route</span></h2>
@@ -196,6 +200,7 @@
               <button type="button" role="radio" data-value="people" aria-checked="false" tabindex="-1"><i class="swatch swatch-people" aria-hidden="true"></i><span data-t="dataLayers.people">People</span></button>
               <button type="button" role="radio" data-value="noise" aria-checked="false" tabindex="-1"><i class="swatch swatch-noise" aria-hidden="true"></i><span data-t="dataLayers.noise">Noise</span></button>
               <button type="button" role="radio" data-value="air" aria-checked="false" tabindex="-1"><i class="swatch swatch-air" aria-hidden="true"></i><span data-t="dataLayers.air">Air</span></button>
+              <button type="button" role="radio" data-value="flights" aria-checked="false" tabindex="-1"><i class="swatch swatch-flights" aria-hidden="true"></i><span data-t="dataLayers.flights">Flights</span></button>
             </div>
             <div class="steep-legend" id="steep-legend">
               <ul class="steep-scale" id="steep-scale"></ul>
@@ -342,6 +347,28 @@
               <p class="elsewhere" id="air-elsewhere" hidden><span data-t="elsewhere">Try it elsewhere:</span> <button type="button" class="link-btn" id="air-berlin" data-t="cities.berlin">Berlin</button></p>
               <p class="route-note" id="air-note"></p>
               <p class="route-note" id="air-credit"></p>
+            </div>
+            <div class="flights-control" id="flights-control" hidden>
+              <p class="traffic-status" id="flights-status" role="status" hidden></p>
+              <div class="traffic-actions">
+                <button type="button" class="btn" id="flights-retry" hidden data-t="trafficRetry">Try again</button>
+              </div>
+              <div class="env-key" id="flights-key" hidden>
+                <p class="env-summary" id="flights-summary"></p>
+              </div>
+              <div class="flight-card" id="flights-picked" hidden>
+                <p><strong id="flights-picked-title"></strong><br /><span id="flights-picked-text"></span></p>
+                <button type="button" class="icon-btn" id="flights-unpick" aria-label="Close" data-t-attr="aria-label:flightsClose">
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" /></svg>
+                </button>
+              </div>
+              <p class="area-pin" id="flights-airport" hidden></p>
+              <div class="transit-find" id="flights-near" hidden>
+                <p class="env-summary" id="flights-near-title"></p>
+                <ul class="feed-list" id="flights-airports"></ul>
+              </div>
+              <p class="route-note" data-t="flightsNote">Live positions the planes broadcast (ADS-B), picked up by volunteers’ receivers, every 10 seconds; in between, each plane flies on at its own speed. Heights are to scale, the planes larger than life; those higher than half the square’s width aren’t drawn. Tap a plane to see what it is.</p>
+              <p class="route-note" id="flights-credit"></p>
             </div>
           </div>
           <div class="control route-control" id="route-control">

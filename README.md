@@ -96,6 +96,19 @@ shows over whichever layer you pick.
   (`src/data/match/airFile.ts`): an archive's fine dust (Sensor.Community's daily CSV, OpenAQ's exports),
   NO₂ per street (lines) or at diffusion tubes and stations (points), its column found by name (`no2_2023`
   before `no2_2019`; OpenAQ's `parameter`/`value` rows).
+- **Flights:** the planes over the square right now, for any airport (or anywhere planes fly), from the
+  positions they broadcast (ADS-B), picked up by volunteers' receivers and shared by
+  [adsb.fi](https://adsb.fi/) (`src/data/sources/flights.ts`). adsb.fi (like adsb.lol) sends no CORS
+  header, so a small relay asks it and adds one: a Supabase Edge Function, `docs/supabase/flights.ts`,
+  that keeps each answer 10 s per place so one airport's viewers make one request. Asked every 10 s while
+  the layer is on and the page in view; in between, each plane flies on at its reported speed, heading and
+  climb and slides to its next position (`src/data/match/flights.ts`). Heights are to scale, barometric
+  ones corrected to the local pressure the low planes report; planes are drawn larger than life
+  (`src/data/display/flights.ts`: one instanced mesh, a line down to the ground, fading trails, call signs
+  kept apart on screen). Those higher than half the square's width or just outside are counted. Tap a plane
+  for its call sign, registration, type, height and speed. The airports are OurAirports' large and medium
+  ones with scheduled flights, hosted (`public/airports/airports.json`, built by `tools/airports/build.mjs`):
+  the panel names the airport in the square, or lists the nearest within 150 km to go to in a 4 km square.
 - **Files of your own** (`src/data/sources/geoFile.ts`, `shapefile.ts`): Shapefiles are read from the
   format's description, no library: points, lines and polygons, the .dbf's columns in UTF-8 or Windows-1252.
   A projection comes from the .prj, the GeoJSON's `crs`, or where the file lands: UTM, Web Mercator, the
@@ -248,7 +261,9 @@ Design notes:
 - Fine dust: [Sensor.Community](https://sensor.community/),
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 - Wind and humidity: [Deutscher Wetterdienst](https://www.dwd.de/) open data, via
-  [Bright Sky](https://brightsky.dev/). Each is credited in the panel and on images.
+  [Bright Sky](https://brightsky.dev/).
+- Flights: [adsb.fi](https://adsb.fi/), from volunteers' ADS-B receivers. Airports:
+  [OurAirports](https://ourairports.com/), public domain. Each is credited in the panel and on images.
 - Photon, Nominatim and Overpass are shared community services with fair-use limits. If the app gets
   very popular, the address search should move to an own or paid geocoder.
 
@@ -274,6 +289,9 @@ which part of the world is looked at. With Noise on in Hamburg or Berlin (and no
 shown), the square's corners go to that city's noise map server; with Air on, the square's corners (and 3 km around) go to Sensor.Community's
 server (12 km, then 30 km around after "Find sensors further out"), the square's centre rounded to about a
 kilometre goes to Bright Sky for the weather, and for NO₂ in Berlin to the Berlin environmental atlas's map server.
+With Flights on, the square's centre, rounded to about a kilometre, goes every 10 seconds to the relay
+(Supabase) and from there to adsb.fi; the relay keeps nothing but the answer, for 10 seconds. The list of airports is the same file for
+everyone.
 
 ## Known limitations
 

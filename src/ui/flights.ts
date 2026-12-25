@@ -1,0 +1,500 @@
+/**
+ * The Flights layer of Your Place · Data: the planes over the square right now, live, at their
+ * height, for any airport (or any place planes fly over).
+ *
+ * - The feed (adsb.fi, through a relay: `data/sources/flights.ts`) is asked every 10 seconds while
+ *   the layer is on and the page is in view; in between, each plane flies on at the speed, heading
+ *   and climb it reported, and slides to its new place when the next answer comes.
+ * - Planes in the air are drawn up to half the square's width over the ground, to scale; those
+ *   higher up or just outside are counted, not drawn. Tap a plane for its call sign, type and height.
+ * - The airports (OurAirports, hosted: `data/sources/airports.ts`) say which airport is in the
+ *   square; where none is, the panel lists the nearest, each to go to in a tap.
+ */
+
+import { locale, num, t } from '../i18n';
+import type { LngLat } from '../geo/projection';
+import type { CityModel } from '../scene/cityModel';
+import type { Viewer } from '../scene/viewer';
+import { AREA_MAX } from '../state';
+import { AIRPORTS_ATTRIBUTION, airportLabel, airportsNear, loadAirports, type Airport, type AirportNear } from '../data/sources/airports';
+import { fetchFlights, FLIGHTS_ATTRIBUTION, FlightsProblem } from '../data/sources/flights';
+import { flightAt, overSquare, planeLength, toFlights, type Flight } from '../data/match/flights';
+import { FlightsDisplay, TRAIL_POINTS, type PlaneDraw } from '../data/display/flights';
+import type { Attribution } from '../data/types';
+
+export interface FlightsHost {
+  viewer: Viewer;
+  model(): CityModel | null;
+  accent: string;
+  /** open a place with this layer on */
+  open(center: LngLat, size: number, label: string): void;
+  /** the description should follow */
+  changed(): void;
+}
+
+/** How often the feed is asked (ms). */
+const POLL_MS = 10_000;
+/** After a failure, asked again after this long (ms). */
+const RETRY_MS = 30_000;
+/** Planes are asked for this far around the square too (m), so they're known as they fly in. */
+const MARGIN_M = 3000;
+/** Planes are drawn up to this share of the square's width over the ground. */
+const CEILING = 0.5;
+/** A plane slides from where it was drawn to its new place over this long (ms). */
+const BLEND_MS = 2000;
+/** A trail keeps a point this often (ms). */
+const TRAIL_MS = 1500;
+/** Frames are drawn at most this often (ms): enough for planes. */
+const FRAME_MS = 33;
+/** A plane moving faster than this on the ground (km/h) is taxiing, and gets a label… */
+const TAXI_KMH = 8;
+/** … and faster than this, it's landing or taking off. */
+const RUNWAY_KMH = 60;
+/** The nearest airports are looked for this far (m)… */
+const NEAR_M = 150_000;
+/** … this many. */
+const NEAR_COUNT = 5;
+/** A tap this close to a plane (px) picks it. */
+const TAP_PX = 24;
+
+type Status = 'idle' | 'loading' | 'ready' | 'error' | 'busy';
+
+interface Tracked {
+  f: Flight;
+  /** where it was drawn when the new answer came, to slide from */
+  from: { e: number; n: number; alt: number | null } | null;
+  since: number;
+  trail: Array<[number, number, number]>;
+  trailAt: number;
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** "AIRBUS A-321neo" → "Airbus A-321neo": capitals as people write the maker's name. */
+export function typeName(desc: string): string {
+  return desc.replace(/\b([A-Z])([A-Z]{3,})\b/g, (_, a: string, b: string) => a + b.toLowerCase());
+}
+
+/** The direction of a point from the centre: 0 north, 1 north-east … 7 north-west. */
+function compass(e: number, n: number): number {
+  const deg = (Math.atan2(e, n) * 180) / Math.PI;
+  return Math.round(((deg + 360) % 360) / 45) % 8;
+}
+
+const distance = (m: number) => (m < 1000 ? `${num(Math.round(m / 10) * 10)} m` : `${num(m / 1000, m < 10_000 ? 1 : 0)} km`);
+const credit = (a: Attribution) => (a.licence ? `${a.text} (${a.licence})` : a.text);
+
+export class FlightsController {
+  on = false;
+  private status: Status = 'idle';
+  private last: { model: CityModel; center: LngLat } | null = null;
+  private airports: Airport[] | null = null;
+  private airportsFailed = false;
+  private readonly tracked = new Map<string, Tracked>();
+  /** when the last answer came, and the place it was for */
+  private answered: { at: number; center: LngLat } | null = null;
+  private timer = 0;
+  private abort: AbortController | null = null;
+  private display: { model: CityModel; overlay: FlightsDisplay } | null = null;
+  private picked = '';
+  private wait = 0;
+  /** the planes labelled in the last frame */
+  private readonly labelled = new Set<string>();
+  private counts = { air: 0, ground: 0, more: 0 };
+  private readonly still = matchMedia('(prefers-reduced-motion: reduce)');
+  private readonly clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  constructor(private readonly host: FlightsHost) {
+    $('flights-retry').addEventListener('click', () => this.poll());
+    $('flights-unpick').addEventListener('click', () => this.pick(''));
+    host.viewer.onFrame((dt) => {
+      if (!this.shown()) return;
+      this.wait += dt;
+      if (this.wait < FRAME_MS) return;
+      this.wait = 0;
+      // with reduced motion, planes move only when an answer comes
+      if (this.still.matches) return;
+      this.draw();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (this.on && !document.hidden && this.status !== 'loading') this.poll();
+    });
+    this.syncPanel();
+  }
+
+  set(on: boolean): void {
+    if (on === this.on) return;
+    this.on = on;
+    if (!on) {
+      this.stop();
+      this.detach();
+      this.syncPanel();
+      this.host.viewer.requestRender();
+      return;
+    }
+    this.refresh();
+  }
+
+  /** A newly built model (a new place or size). */
+  attach(model: CityModel, center: LngLat): void {
+    const moved = !this.last || this.last.center.lat !== center.lat || this.last.center.lon !== center.lon;
+    this.last = { model, center };
+    if (moved) {
+      this.tracked.clear();
+      this.answered = null;
+      this.picked = '';
+    }
+    if (this.on) this.refresh();
+  }
+
+  /** A tap on the model: picks the plane under it, if any (true), so the pin stays. */
+  tap(clientX: number, clientY: number): boolean {
+    const d = this.shown();
+    if (!d) return false;
+    let best = '';
+    let bestD = TAP_PX;
+    for (const [hex, p] of d.overlay.drawn) {
+      const s = this.host.viewer.screenPoint(p.x, -p.z, p.y);
+      const dist = Math.hypot(clientX - s.x, clientY - s.y);
+      if (dist < bestD) {
+        bestD = dist;
+        best = hex;
+      }
+    }
+    if (!best) return false;
+    this.pick(best === this.picked ? '' : best);
+    return true;
+  }
+
+  private pick(hex: string): void {
+    this.picked = hex;
+    const d = this.shown();
+    if (d) d.overlay.picked = hex;
+    this.draw();
+    this.syncPanel();
+  }
+
+  private refresh(): void {
+    const model = this.host.model();
+    if (!this.on || !this.last || this.last.model !== model) {
+      this.syncPanel();
+      return;
+    }
+    if (this.display?.model !== model) {
+      this.detach();
+      const overlay = new FlightsDisplay(this.host.accent);
+      overlay.picked = this.picked;
+      this.display = { model, overlay };
+      model.addOverlay(overlay);
+    }
+    if (!this.airports && !this.airportsFailed) {
+      loadAirports().then(
+        (list) => {
+          this.airports = list;
+          this.syncPanel();
+          this.host.changed();
+        },
+        (err) => {
+          console.warn('The airports could not be loaded', err);
+          this.airportsFailed = true;
+          this.syncPanel();
+        },
+      );
+    }
+    this.poll();
+  }
+
+  private stop(): void {
+    clearTimeout(this.timer);
+    this.timer = 0;
+    this.abort?.abort();
+    this.abort = null;
+    if (this.status === 'loading') this.status = 'idle';
+  }
+
+  private schedule(ms: number): void {
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.poll(), ms);
+  }
+
+  /** Ask the feed for the planes around the square. */
+  private poll(): void {
+    clearTimeout(this.timer);
+    const last = this.last;
+    if (!this.on || !last || last.model !== this.host.model()) return;
+    if (document.hidden) return;
+    this.abort?.abort();
+    const ac = new AbortController();
+    this.abort = ac;
+    if (!this.answered) {
+      this.status = 'loading';
+      this.syncPanel();
+    }
+    const center = last.center;
+    const reach = (last.model.sizeM / 2) * Math.SQRT2 + MARGIN_M;
+    fetchFlights(center, reach, ac.signal).then(
+      (list) => {
+        if (this.abort !== ac) return;
+        this.abort = null;
+        this.merge(toFlights(list, center));
+        this.answered = { at: Date.now(), center };
+        this.status = 'ready';
+        this.draw();
+        this.syncPanel();
+        this.host.changed();
+        this.schedule(POLL_MS);
+      },
+      (err) => {
+        if (ac.signal.aborted || this.abort !== ac) return;
+        this.abort = null;
+        console.warn('The flights could not be loaded', err);
+        this.status = err instanceof FlightsProblem && err.reason === 'busy' ? 'busy' : 'error';
+        this.syncPanel();
+        this.schedule(RETRY_MS);
+      },
+    );
+  }
+
+  /** A new answer: planes slide from where they're drawn to their new place; gone ones go. */
+  private merge(list: Flight[]): void {
+    const now = Date.now();
+    // the feed's clock may differ from this one: count from its newest position
+    const newest = Math.max(0, ...list.map((f) => f.at));
+    const seen = new Set<string>();
+    for (const f of list) {
+      const g = { ...f, at: now - (newest - f.at) };
+      seen.add(f.hex);
+      const old = this.tracked.get(f.hex);
+      if (old) {
+        old.from = this.still.matches ? null : this.where(old, now);
+        old.since = now;
+        old.f = g;
+      } else this.tracked.set(f.hex, { f: g, from: null, since: now, trail: [], trailAt: 0 });
+    }
+    for (const hex of [...this.tracked.keys()]) if (!seen.has(hex)) this.tracked.delete(hex);
+    if (this.picked && !seen.has(this.picked)) this.picked = '';
+  }
+
+  /** Where a plane is drawn now. */
+  private where(x: Tracked, now: number): { e: number; n: number; alt: number | null } {
+    const to = flightAt(x.f, this.still.matches ? x.f.at : now);
+    if (!x.from) return to;
+    const k = Math.min(1, (now - x.since) / BLEND_MS);
+    if (k >= 1) return to;
+    const s = k * k * (3 - 2 * k);
+    const alt = to.alt == null || x.from.alt == null ? to.alt : x.from.alt + (to.alt - x.from.alt) * s;
+    return { e: x.from.e + (to.e - x.from.e) * s, n: x.from.n + (to.n - x.from.n) * s, alt };
+  }
+
+  /** Draw the planes as they are now. */
+  private draw(): void {
+    const d = this.shown();
+    const model = this.host.model();
+    if (!d || !model) return;
+    const now = Date.now();
+    const size = model.sizeM;
+    const ceiling = size * CEILING;
+    const list: PlaneDraw[] = [];
+    let air = 0;
+    let ground = 0;
+    let more = 0;
+    for (const [hex, x] of this.tracked) {
+      const p = this.where(x, now);
+      const over = overSquare(p.e, p.n, size);
+      const h = p.alt == null ? 0 : Math.max(0, p.alt - model.elevationAt(Math.max(-size / 2, Math.min(size / 2, p.e)), Math.max(-size / 2, Math.min(size / 2, p.n))));
+      if (!over || h > ceiling) {
+        more++;
+        x.trail.length = 0;
+        continue;
+      }
+      if (x.f.onGround) ground++;
+      else air++;
+      if (now - x.trailAt >= TRAIL_MS) {
+        x.trail.push([p.e, p.n, h]);
+        if (x.trail.length > TRAIL_POINTS) x.trail.shift();
+        x.trailAt = now;
+      }
+      const speed = Math.hypot(x.f.ve, x.f.vn);
+      const moving = !x.f.onGround || (x.f.speedKmh ?? 0) > TAXI_KMH;
+      list.push({
+        hex,
+        e: p.e,
+        n: p.n,
+        h,
+        heading: x.f.heading,
+        pitch: speed > 1 ? Math.max(-0.2, Math.min(0.25, Math.atan2(x.f.vup, speed))) : 0,
+        length: planeLength(x.f.category, size),
+        onGround: x.f.onGround,
+        label: moving || hex === this.picked ? x.f.callsign || x.f.reg : '',
+        trail: moving ? [...x.trail, [p.e, p.n, h]] : [],
+      });
+    }
+    this.declutter(list, model);
+    this.counts = { air, ground, more };
+    d.overlay.update(list);
+    this.host.viewer.requestRender();
+  }
+
+  /**
+   * Labels apart from each other on screen: the picked plane first, then those in the air, then
+   * the ones labelled last frame (so labels don't flicker), then the fastest on the ground. A label
+   * whose box would overlap one kept is left out.
+   */
+  private declutter(list: PlaneDraw[], model: CityModel): void {
+    const speed = (hex: string) => this.tracked.get(hex)?.f.speedKmh ?? 0;
+    const rank = (p: PlaneDraw) => (p.hex === this.picked ? 4e6 : 0) + (p.onGround ? 0 : 2e6) + (this.labelled.has(p.hex) ? 1e6 : 0) + speed(p.hex);
+    list.sort((a, b) => rank(b) - rank(a));
+    // a label is about 2.6 % of the view high (display/label.ts), its width by its letters
+    const h = this.host.viewer.canvas.clientHeight * 0.026;
+    const kept: Array<[number, number, number, number]> = [];
+    this.labelled.clear();
+    for (const p of list) {
+      if (!p.label) continue;
+      const y = model.groundY(p.e, p.n) + p.h + p.length * 0.31;
+      const s = this.host.viewer.screenPoint(p.e, p.n, y);
+      const w = (0.3 * p.label.length + 0.8) * h;
+      const box: [number, number, number, number] = [s.x - w / 2 - 3, s.y - h * 1.3 - 3, s.x + w / 2 + 3, s.y + 3];
+      if (kept.some((k) => box[0] < k[2] && box[2] > k[0] && box[1] < k[3] && box[3] > k[1])) {
+        p.label = '';
+        continue;
+      }
+      kept.push(box);
+      this.labelled.add(p.hex);
+    }
+  }
+
+  private shown(): { model: CityModel; overlay: FlightsDisplay } | null {
+    const d = this.display;
+    return this.on && d && d.model === this.host.model() ? d : null;
+  }
+
+  private detach(): void {
+    const d = this.display;
+    if (!d) return;
+    this.display = null;
+    if (d.model === this.host.model()) d.model.removeOverlay(d.overlay);
+  }
+
+  /** The airports in the square, and the nearest ones when none is. */
+  private airportsHere(): { inside: AirportNear[]; near: AirportNear[] } | null {
+    const model = this.host.model();
+    const center = this.last?.center;
+    if (!this.airports || !model || !center) return null;
+    const near = airportsNear(this.airports, center, NEAR_M, NEAR_COUNT + 3);
+    const inside = near.filter((a) => overSquare(a.e, a.n, model.sizeM));
+    return { inside, near: inside.length ? [] : near.slice(0, NEAR_COUNT) };
+  }
+
+  private summary(): string | null {
+    if (!this.shown() || this.status !== 'ready' || !this.answered) return null;
+    const { air, ground, more } = this.counts;
+    const what = [air ? t.flightsInAir(air) : '', ground ? t.flightsOnGround(ground) : ''].filter(Boolean);
+    const parts = [what.length === 2 ? t.flightsSummary(what[0], what[1]) : what.length ? t.flightsSummaryOne(what[0]) : t.flightsNone];
+    if (more) parts.push(t.flightsMore(more));
+    return parts.join(' ');
+  }
+
+  private pickedText(): { title: string; lines: string[] } | null {
+    const x = this.tracked.get(this.picked);
+    if (!x || !this.shown()) return null;
+    const f = x.f;
+    const model = this.host.model();
+    const p = this.where(x, Date.now());
+    const title = [f.callsign, f.reg].filter(Boolean).join(' · ') || f.hex.toUpperCase();
+    const kind = f.desc ? `${typeName(f.desc)}${f.type ? ` (${f.type})` : ''}` : f.type;
+    let motion: string;
+    if (f.onGround) {
+      const v = f.speedKmh ?? 0;
+      const kmh = `${num(Math.round(v))} km/h`;
+      motion = v > RUNWAY_KMH ? t.flightsRunway(kmh) : v > TAXI_KMH ? t.flightsTaxiing(kmh) : t.flightsParked;
+    } else {
+      const h = p.alt == null || !model ? null : Math.max(0, p.alt - model.elevationAt(p.e, p.n));
+      const trend = f.rateFpm == null || Math.abs(f.rateFpm) < 200 ? t.flightsLevel : f.rateFpm > 0 ? t.flightsClimbing : t.flightsDescending;
+      motion = t.flightsMotion(h == null ? '–' : `${num(Math.round(h / 10) * 10)} m`, f.speedKmh == null ? '–' : `${num(Math.round(f.speedKmh))} km/h`, trend);
+    }
+    return { title, lines: [kind, motion].filter(Boolean) };
+  }
+
+  private syncPanel(): void {
+    const s = this.status;
+    let text = '';
+    if (this.on) {
+      if (s === 'loading') text = t.flightsLoading;
+      else if (s === 'error') text = t.flightsFailed;
+      else if (s === 'busy') text = t.flightsBusy;
+    }
+    $('flights-status').textContent = text;
+    $('flights-status').hidden = !text;
+    $('flights-retry').hidden = !(this.on && s === 'error');
+    const summary = this.summary();
+    $('flights-key').hidden = !summary;
+    $('flights-summary').textContent = summary ? `${summary} ${t.flightsUpdated(this.clock.format(this.answered!.at))}` : '';
+    const picked = this.pickedText();
+    $('flights-picked').hidden = !picked;
+    if (picked) {
+      $('flights-picked-title').textContent = picked.title;
+      $('flights-picked-text').textContent = picked.lines.join(' · ');
+    }
+    // the airports: the one in the square, or the nearest ones to go to
+    const ports = this.on ? this.airportsHere() : null;
+    const here = ports?.inside.map((a) => airportLabel(a.airport)).join(', ') ?? '';
+    $('flights-airport').hidden = !here;
+    $('flights-airport').textContent = here ? t.flightsAirportHere(here) : '';
+    const near = ports?.near ?? [];
+    $('flights-near').hidden = !(this.on && (near.length || (ports && !ports.inside.length) || this.airportsFailed));
+    $('flights-near-title').textContent = this.airportsFailed ? t.flightsAirportsFailed : near.length ? t.flightsNoAirport : t.flightsNoAirportNear;
+    $('flights-airports').replaceChildren(
+      ...near.map((a) => {
+        const li = document.createElement('li');
+        const span = document.createElement('span');
+        span.className = 'feed-text';
+        const strong = document.createElement('strong');
+        strong.textContent = airportLabel(a.airport);
+        const small = document.createElement('small');
+        small.textContent = [t.towards(distance(a.distanceM), t.compassPoints[compass(a.e, a.n)]), a.airport.city].filter(Boolean).join(' · ');
+        span.append(strong, small);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-small';
+        b.textContent = t.flightsGo;
+        b.dataset.airport = a.airport.icao;
+        b.addEventListener('click', () => this.host.open({ lat: a.airport.lat, lon: a.airport.lon }, AREA_MAX, a.airport.name));
+        li.append(span, b);
+        return li;
+      }),
+    );
+    $('flights-credit').textContent = this.on ? [credit(FLIGHTS_ATTRIBUTION), credit(AIRPORTS_ATTRIBUTION)].join(' · ') : '';
+  }
+
+  /** A sentence for the model's description, or null when the layer is off. */
+  describe(): string | null {
+    const s = this.summary();
+    if (!s) return null;
+    const here = this.airportsHere()?.inside.map((a) => airportLabel(a.airport)).join(', ');
+    return here ? `${s} ${t.flightsAirportHere(here)}` : s;
+  }
+
+  /** The data's credit for images, or null. */
+  credit(): string | null {
+    return this.shown() ? credit(FLIGHTS_ATTRIBUTION) : null;
+  }
+
+  debugInfo(): unknown {
+    const d = this.shown();
+    const ports = this.airportsHere();
+    return {
+      on: this.on,
+      status: this.status,
+      shown: !!d,
+      drawn: d?.overlay.count ?? 0,
+      counts: this.counts,
+      tracked: this.tracked.size,
+      picked: this.picked || null,
+      pickedText: this.pickedText(),
+      airportsLoaded: !!this.airports,
+      inside: ports?.inside.map((a) => a.airport.icao) ?? null,
+      near: ports?.near.map((a) => ({ icao: a.airport.icao, km: Math.round(a.distanceM / 100) / 10 })) ?? null,
+      planes: d ? [...d.overlay.drawn].map(([hex, p]) => ({ hex, x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) })) : [],
+    };
+  }
+}

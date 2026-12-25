@@ -23,6 +23,7 @@ import type { ClipSource } from './ui/clipSource';
 import { AreaController } from './ui/areas';
 import { NoiseController } from './ui/noise';
 import { AirController } from './ui/air';
+import { FlightsController } from './ui/flights';
 import type { AreaLayer } from './data/sources/areaProviders';
 import { area, direction, distance, num, t, translatePage } from './i18n';
 
@@ -89,6 +90,9 @@ const debug = {
   areas: (layer: AreaLayer) => ({ homes, income, people })[layer]?.debugInfo() ?? null,
   noise: () => noise?.debugInfo() ?? null,
   air: () => air?.debugInfo() ?? null,
+  flights: () => flights?.debugInfo() ?? null,
+  /** where a scene point (x east, y up, z south) is on screen, for taps in tests */
+  screenOf: (x: number, y: number, z: number) => viewer.screenPoint(x, -z, y),
 };
 (window as unknown as { __yourPlace: typeof debug }).__yourPlace = debug;
 
@@ -222,6 +226,9 @@ const air = new AirController({
   },
   pin: pinAt,
 });
+
+/** Flights: the planes over the square, live, for any airport. */
+const flights = new FlightsController({ viewer, model: () => model, accent, open: openFor('flights'), changed: () => describe() });
 
 renderLegend();
 syncControls();
@@ -502,6 +509,7 @@ async function loadPlace(center: LngLat, opts: { label?: string; detail?: string
   people?.attach(next, center);
   noise?.attach(next, center);
   air?.attach(next, center);
+  flights?.attach(next, center);
   updateContourNote();
   status.set('terrain', 'done');
   debug.stage = 'terrain';
@@ -596,6 +604,8 @@ function setDataLayer(layer: DataLayerId): void {
   noise?.set(layer === 'noise');
   $('air-control').hidden = layer !== 'air';
   air?.set(layer === 'air');
+  $('flights-control').hidden = layer !== 'flights';
+  flights?.set(layer === 'flights');
   syncSteep();
   // the route wears the steepness colours only on the steepness layer
   if (switched && route.visible) route.refresh();
@@ -695,6 +705,8 @@ function movePinTo(x: number, y: number): void {
   if (traffic?.tap(x, y)) return;
   // a tap on a vehicle picks its line
   if (transit?.tap(x, y)) return;
+  // a tap on a plane says what it is
+  if (flights?.tap(x, y)) return;
   const hit = viewer.pick(x, y);
   if (!hit) return;
   model.setPin(hit.e, hit.n, true);
@@ -971,7 +983,7 @@ function describe(): void {
   if (trafficLine) lines.push(trafficLine);
   const transitLine = transit?.describe();
   if (transitLine) lines.push(transitLine);
-  for (const a of [homes, income, people, noise, air]) {
+  for (const a of [homes, income, people, noise, air, flights]) {
     const line = a?.describe();
     if (line) lines.push(line);
   }
@@ -1072,7 +1084,7 @@ function bindShare(): void {
   });
 
   // third-party data on the model is credited on the image and the clip too
-  const dataCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? people?.credit() ?? noise?.credit() ?? air?.credit() ?? undefined));
+  const dataCredit = () => (traffic?.describe() ? TRAFFIC_ATTRIBUTION.text : (transit?.credit() ?? homes?.credit() ?? income?.credit() ?? people?.credit() ?? noise?.credit() ?? air?.credit() ?? flights?.credit() ?? undefined));
 
   const posterBtn = $<HTMLButtonElement>('poster-btn');
   posterBtn.addEventListener('click', async () => {
